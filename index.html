@@ -1,0 +1,2352 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Solar System Formation Simulator - By Matthew Taraschke</title>
+<style>
+:root {
+  color-scheme: dark;
+  --ink:#eef3fd; --muted:#a7b4ca; --accent:#8ce4dd; --warm:#f5c98f;
+  --edge:#313d52; --back:#070b14; --panel:#101827;
+  font: 15px/1.5 system-ui, sans-serif;
+}
+* { box-sizing:border-box; }
+[hidden] { display:none !important; }
+body { margin:0; color:var(--ink); background:var(--back); }
+button, input, select { font:inherit; color:inherit; }
+button, input, select {
+  border:1px solid var(--edge); border-radius:.55rem;
+  background:#141e30; padding:.42rem .65rem;
+}
+button { cursor:pointer; }
+button:hover:not(:disabled), button[aria-expanded="true"] {
+  border-color:var(--accent); background:#183239;
+}
+button:disabled { opacity:.52; cursor:default; }
+button:focus-visible, input:focus-visible, select:focus-visible,
+summary:focus-visible, canvas:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+input[type="checkbox"] { accent-color:var(--accent); }
+h1,h2,h3,p { margin:0 0 .65rem; }
+h1 { font-size:clamp(2.4rem,7vw,4.3rem); line-height:1; letter-spacing:-.06em; }
+h2 { font-size:1.15rem; }
+h3 { font-size:1rem; }
+small,.muted { color:var(--muted); }
+a { color:var(--accent); }
+output { font-variant-numeric:tabular-nums; }
+#app,#space { position:fixed; inset:0; width:100%; height:100%; }
+#space {
+  display:block; touch-action:none; outline-offset:-4px;
+  background:radial-gradient(ellipse at 44% 54%,#142033,#070b14 63%);
+}
+.hud {
+  position:absolute; top:0; left:0; right:0; pointer-events:none;
+  display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between;
+  gap:.55rem; padding:.8rem;
+}
+.hud nav,.transport,.readout {
+  pointer-events:auto; border:1px solid var(--edge); border-radius:.75rem;
+  background:#0c1422ee; box-shadow:0 .5rem 2rem #0005;
+}
+.hud nav,.transport { display:flex; flex-wrap:wrap; gap:.35rem; padding:.35rem; align-items:center; }
+.readout { padding:.45rem .75rem; }
+.wordmark { letter-spacing:.17em; text-transform:uppercase; color:var(--accent); font-size:.7rem; font-weight:750; }
+#simAge { font-weight:700; }
+#simPhase { display:block; color:var(--muted); font-size:.8rem; }
+.transport { position:absolute; bottom:.8rem; left:.8rem; max-width:calc(100% - 1.6rem); }
+.transport label { font-size:.84rem; padding-left:.25rem; color:var(--muted); }
+#sceneHint { position:absolute; right:1rem; bottom:1rem; color:var(--muted); pointer-events:none; font-size:.78rem; }
+#notice {
+  position:absolute; left:.9rem; bottom:4.8rem; max-width:min(36rem,90vw);
+  padding:.35rem .65rem; background:#101827e8; color:var(--warm);
+  border-radius:.5rem; pointer-events:none; font-size:.86rem;
+}
+.drawer {
+  position:absolute; z-index:4; inset:0 0 0 auto; width:min(28rem,100%);
+  background:var(--panel); border-left:1px solid var(--edge);
+  box-shadow:-1rem 0 4rem #0007; overflow:auto; overscroll-behavior:contain;
+  transform:translateX(104%); visibility:hidden;
+  transition:transform .24s ease,visibility .24s;
+}
+.drawer[data-open="true"] { transform:none; visibility:visible; }
+.drawer-head {
+  display:flex; align-items:center; justify-content:space-between; gap:1rem;
+  position:sticky; top:0; z-index:1; padding:.8rem 1rem;
+  background:#101827f7; border-bottom:1px solid var(--edge);
+}
+.drawer-head h2 { margin:0; }
+.drawer-body { padding:1rem; }
+.group,.panel,.journal-entry {
+  border:1px solid var(--edge); border-radius:.65rem; padding:.7rem; margin:0 0 .7rem;
+}
+.row { display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; }
+.stack { display:grid; gap:.35rem; }
+#objectList { max-height:33vh; overflow:auto; }
+#objectList button { text-align:left; width:100%; }
+#objectList button[aria-current="true"] { color:var(--accent); border-color:var(--accent); }
+#journalList { margin:0; padding:0; list-style:none; }
+.journal-entry time { color:var(--accent); font-size:.79rem; }
+.journal-entry p { margin:.25rem 0; }
+.kv { display:grid; grid-template-columns:minmax(7rem,1fr) minmax(0,1.35fr); gap:.25rem .7rem; margin:.5rem 0; }
+.kv dt { color:var(--muted); }
+.kv dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.elements { border-collapse:collapse; width:100%; font-size:.83rem; }
+.elements th,.elements td { text-align:left; border-bottom:1px solid var(--edge); padding:.28rem .3rem; }
+.elements td:last-child { font-variant-numeric:tabular-nums; }
+#launch {
+  position:fixed; inset:0; z-index:8; overflow:auto; padding:clamp(.75rem,4vw,3rem);
+  background:radial-gradient(ellipse at 78% 14%,#18313b,#0a111f 57%,#070b14);
+}
+.launch-card {
+  margin:0 auto; max-width:60rem;
+  border:1px solid var(--edge); border-radius:1rem; padding:clamp(1rem,4vw,2rem);
+  background:#0c1423ed; box-shadow:0 1.2rem 4rem #0006;
+}
+.intro { max-width:59ch; color:var(--muted); }
+.fields {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(13rem,100%),1fr));
+  gap:.7rem 1rem; margin:.8rem 0 1rem;
+}
+.fields label { display:grid; align-content:start; gap:.2rem; }
+.fields input,.fields select { width:100%; min-width:0; }
+fieldset { min-width:0; padding:0; border:0; margin:0; }
+legend { font-weight:700; padding:0; }
+details > summary { cursor:pointer; color:var(--accent); }
+.primary { font-weight:750; background:#a0eee4; color:#092426; }
+.primary:hover:not(:disabled) { background:#c7fff7; }
+#launchStatus { min-height:1.4em; margin:.55rem 0 0; }
+#diagnosticOutput { white-space:pre-wrap; overflow-wrap:anywhere; }
+@media (max-width:740px) {
+  #sceneHint { display:none; }
+  .hud { padding:.45rem; }
+  .hud button,.transport button { font-size:.83rem; }
+  .transport { left:.45rem; bottom:.45rem; }
+  #notice { left:.45rem; bottom:5.8rem; }
+}
+@media (prefers-reduced-motion:reduce) { .drawer { transition:none; } }
+</style>
+</head>
+<body>
+<main id="app" inert>
+  <canvas id="space" tabindex="0" aria-label="Interactive three-dimensional stellar system">
+    This simulator uses an HTML5 canvas with WebGL2.
+  </canvas>
+  <header class="hud">
+    <div class="readout">
+      <div class="wordmark">Solar System Formation Simulator · System age</div>
+      <output id="simAge">0 yr</output>
+      <span id="simPhase">Molecular core collapse</span>
+    </div>
+    <nav aria-label="Simulation panels">
+      <button type="button" data-drawer="time" aria-controls="drawerTime" aria-expanded="false">Time</button>
+      <button type="button" data-drawer="objects" aria-controls="drawerObjects" aria-expanded="false">Objects</button>
+      <button type="button" data-drawer="journal" aria-controls="drawerJournal" aria-expanded="false">Journal</button>
+      <button type="button" data-drawer="model" aria-controls="drawerModel" aria-expanded="false">Model</button>
+      <button id="newRun" type="button">Sandbox</button>
+    </nav>
+  </header>
+  <div id="notice" role="status" hidden></div>
+  <div class="transport" aria-label="Playback">
+    <button id="toggleRun" type="button">Pause</button>
+    <button id="stepBtn" type="button">Step</button>
+    <label for="playRate">Speed</label>
+    <select id="playRate">
+      <option value="auto">Follow phase</option>
+      <option value="5000">5 kyr/s</option>
+      <option value="50000">50 kyr/s</option>
+      <option value="200000">200 kyr/s</option>
+      <option value="1000000">1 Myr/s</option>
+      <option value="25000000">25 Myr/s</option>
+      <option value="250000000">250 Myr/s</option>
+      <option value="1000000000">1 Gyr/s</option>
+    </select>
+    <button id="homeView" type="button">Reset view</button>
+  </div>
+  <span id="sceneHint">Drag to orbit · Shift-drag to pan · Scroll to zoom · Click to inspect</span>
+
+  <aside id="drawerTime" class="drawer" aria-labelledby="timeTitle" aria-hidden="true" inert>
+    <div class="drawer-head"><h2 id="timeTitle">Simulation time</h2><button data-close type="button">Close</button></div>
+    <div class="drawer-body stack">
+      <p class="muted">Skips advance the physical model, not the display clock. The simulator stops on a computed time boundary.</p>
+      <label for="jumpAge">Go to system age</label>
+      <div class="row">
+        <input id="jumpAge" type="number" min="0" step="any" value="3">
+        <select id="jumpUnit" aria-label="Age units">
+          <option value="1000">kyr</option><option value="1000000" selected>Myr</option><option value="1000000000">Gyr</option>
+        </select>
+        <button id="jumpBtn" type="button">Go</button>
+      </div>
+      <div class="row">
+        <button id="nextEvent" type="button">Next major event</button>
+        <button id="toEnd" type="button">To cooling endpoint</button>
+        <button id="cancelSkip" type="button" hidden>Stop skip</button>
+      </div>
+      <output id="timeStatus" role="status"></output>
+    </div>
+  </aside>
+  <aside id="drawerObjects" class="drawer" aria-labelledby="objectsTitle" aria-hidden="true" inert>
+    <div class="drawer-head"><h2 id="objectsTitle">Object inspector</h2><button data-close type="button">Close</button></div>
+    <div class="drawer-body">
+      <div id="objectList" class="stack group" aria-label="Resolved objects"></div>
+      <div id="inspect"></div>
+    </div>
+  </aside>
+  <aside id="drawerJournal" class="drawer" aria-labelledby="journalTitle" aria-hidden="true" inert>
+    <div class="drawer-head"><h2 id="journalTitle">Event journal</h2><button data-close type="button">Close</button></div>
+    <div class="drawer-body">
+      <div class="row group">
+        <label for="journalFilter">Show</label>
+        <select id="journalFilter">
+          <option value="all">All events</option><option value="major">Major events</option>
+          <option value="stellar">Stellar</option><option value="formation">Formation</option>
+          <option value="dynamics">Dynamics</option><option value="climate">Habitability</option><option value="life">Life</option>
+        </select>
+      </div>
+      <ol id="journalList"></ol>
+    </div>
+  </aside>
+  <aside id="drawerModel" class="drawer" aria-labelledby="modelTitle" aria-hidden="true" inert>
+    <div class="drawer-head"><h2 id="modelTitle">Model &amp; display</h2><button data-close type="button">Close</button></div>
+    <div class="drawer-body">
+      <fieldset class="group stack">
+        <legend>Scene layers</legend>
+        <label><input id="showDust" type="checkbox" checked> Disk and debris tracers</label>
+        <label><input id="showOrbits" type="checkbox" checked> Orbit paths</label>
+        <label><input id="showHZ" type="checkbox" checked> Habitable-zone guide, where defined</label>
+        <label><input id="phasePreview" type="checkbox" checked> Smooth orbit preview during playback</label>
+        <label for="quality">Tracer density
+          <select id="quality"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select>
+        </label>
+      </fieldset>
+      <div id="modelCard"></div>
+      <button id="checkBtn" type="button">Run diagnostics</button>
+      <pre id="diagnosticOutput" aria-live="polite"></pre>
+    </div>
+  </aside>
+</main>
+
+<section id="launch" role="dialog" aria-modal="true" aria-labelledby="launchTitle">
+  <div class="launch-card">
+    <h1 id="launchTitle">Solar System Formation & Habitation Zone Simulator</h1>
+    <p class="wordmark">By Matthew Taraschke</p>
+    <p class="intro">Follow a single molecular core from collapse to a cooling white dwarf.
+      Watch material move through a disk, build bodies, and set the conditions those worlds inherit.</p>
+    <form id="setupForm">
+      <fieldset>
+        <legend>Initial conditions</legend>
+        <div class="fields">
+          <label>Preset
+            <select id="preset">
+              <option value="solar">Solar analogue</option><option value="cool">Cool, metal-poor star</option>
+              <option value="compact">Compact, metal-rich disk</option><option value="warm">Warmer star, irradiated disk</option>
+              <option value="custom">Custom</option>
+            </select>
+          </label>
+          <label>Seed
+            <input id="cfgSeed" type="text" maxlength="80" value="first-light" required>
+            <small>Repeat a run with the same seed and settings.</small>
+          </label>
+          <label>Direct stellar infall (M☉)
+            <input id="cfgMass" type="number" min=".8" max="1.5" step="any" value="1" required>
+            <small>Later disk accretion can add to this mass.</small>
+          </label>
+          <label>Metallicity [Fe/H]
+            <input id="cfgFeh" type="number" min="-.6" max=".4" step="any" value="0" required>
+            <small>Solar abundance pattern at 0; metals scale together.</small>
+          </label>
+          <label>Disk feed (% of direct stellar infall)
+            <input id="cfgDisk" type="number" min="1.2" max="9" step="any" value="4.5" required>
+            <small>Material routed through the disk during collapse.</small>
+          </label>
+          <label>Late infall radius scale (AU)
+            <input id="cfgSize" type="number" min="22" max="90" step="any" value="50" required>
+            <small>Sets the angular momentum scale of the infall.</small>
+          </label>
+          <label>Disk turbulence α
+            <input id="cfgAlpha" type="number" min=".0004" max=".01" step="any" value=".002" required>
+          </label>
+          <label>Disk irradiation / loss multiplier
+            <input id="cfgUV" type="number" min=".4" max="3.2" step="any" value="1" required>
+            <small>Scales photoevaporation relative to the reference case.</small>
+          </label>
+          <label>Core particle density (cm⁻³)
+            <input id="cfgDensity" type="number" min="30000" max="1000000" step="any" value="100000" required>
+          </label>
+          <label>White-dwarf cooling window
+            <select id="cfgCool"><option value=".5">0.5 Gyr</option><option value="2" selected>2 Gyr</option><option value="5">5 Gyr</option></select>
+          </label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>Life hypotheses</legend>
+        <div class="fields">
+          <label>Evolution model
+            <select id="cfgBio">
+              <option value="off">Habitability only</option>
+              <option value="earth">Earth-inspired hypothesis</option>
+              <option value="rare">Rare-origin hypothesis</option>
+              <option value="custom">Custom transition rates</option>
+            </select>
+            <small>Hypothesis rates are separate from the physical habitability assessment.</small>
+          </label>
+        </div>
+        <details id="bioDetails">
+          <summary>Custom rates per eligible billion years</summary>
+          <div class="fields">
+            <label>Abiogenesis <input id="rateAbiogenesis" type="number" min="0" max="20" step="any" value="1.2" required></label>
+            <label>Complex cells <input id="rateCells" type="number" min="0" max="20" step="any" value=".6" required></label>
+            <label>Multicellular life <input id="rateMulti" type="number" min="0" max="20" step="any" value=".55" required></label>
+            <label>Technological activity <input id="rateTech" type="number" min="0" max="20" step="any" value=".12" required></label>
+            <label>Biosphere loss <input id="rateLoss" type="number" min="0" max="20" step="any" value=".04" required></label>
+          </div>
+        </details>
+      </fieldset>
+      <div class="row" style="margin-top:1rem">
+        <button id="startBtn" class="primary" type="submit" disabled>Start simulation</button>
+        <button id="resumeBtn" type="button" hidden>Return to current system</button>
+      </div>
+      <p id="launchStatus" class="muted" role="status">Append Part 2 to enable the simulator.</p>
+    </form>
+  </div>
+</section>
+
+<script>
+(() => {
+"use strict";
+
+/* Internal units: AU, Julian years, solar masses; AU² for zone areas. */
+const TAU = 2*Math.PI, G = TAU*TAU, AU = 149597870700, YR = 31557600;
+const MS = 1.98847e30, EM = 5.9722e24/MS, RE = 6371000/AU, RS = 695700000/AU;
+const AUYR_KMS = AU/YR/1000, SOLAR_T = 5772, GSI = 6.67430e-11;
+const clamp = (x,a,b) => Math.min(b,Math.max(a,x));
+const unit = x => clamp(x,0,1);
+const mix = (a,b,x) => a+(b-a)*x;
+const smooth = x => { x=unit(x); return x*x*(3-2*x); };
+const geom = (a,b,x) => Math.exp(mix(Math.log(a),Math.log(b),x));
+const frac = x => -Math.expm1(-Math.max(0,x));
+const wrap = x => ((x%TAU)+TAU)%TAU;
+const fixed = (x,d=2) => Number(x).toFixed(d);
+function years(t) {
+  if (t===0) return "0 yr";
+  if (t>=1e9) return `${(t/1e9).toFixed(3)} Gyr`;
+  if (t>=1e6) return `${(t/1e6).toFixed(3)} Myr`;
+  if (t>=1e3) return `${(t/1e3).toFixed(2)} kyr`;
+  return `${t.toFixed(t<10?1:0)} yr`;
+}
+function seeded(seed) {
+  let s=2166136261;
+  for (const ch of String(seed)) s=Math.imul(s^ch.codePointAt(0),16777619)>>>0;
+  return () => {
+    s=(s+0x6D2B79F5)>>>0;
+    let t=Math.imul(s^(s>>>15),s|1);
+    t^=t+Math.imul(t^(t>>>7),t|61);
+    return ((t^(t>>>14))>>>0)/4294967296;
+  };
+}
+const normal = r => Math.sqrt(-2*Math.log(Math.max(1e-12,1-r())))*Math.cos(TAU*r());
+
+const periodic = `
+H:Hydrogen He:Helium Li:Lithium Be:Beryllium B:Boron C:Carbon N:Nitrogen O:Oxygen F:Fluorine Ne:Neon
+Na:Sodium Mg:Magnesium Al:Aluminium Si:Silicon P:Phosphorus S:Sulfur Cl:Chlorine Ar:Argon K:Potassium Ca:Calcium
+Sc:Scandium Ti:Titanium V:Vanadium Cr:Chromium Mn:Manganese Fe:Iron Co:Cobalt Ni:Nickel Cu:Copper Zn:Zinc
+Ga:Gallium Ge:Germanium As:Arsenic Se:Selenium Br:Bromine Kr:Krypton Rb:Rubidium Sr:Strontium Y:Yttrium Zr:Zirconium
+Nb:Niobium Mo:Molybdenum Tc:Technetium Ru:Ruthenium Rh:Rhodium Pd:Palladium Ag:Silver Cd:Cadmium In:Indium Sn:Tin
+Sb:Antimony Te:Tellurium I:Iodine Xe:Xenon Cs:Caesium Ba:Barium La:Lanthanum Ce:Cerium Pr:Praseodymium Nd:Neodymium
+Pm:Promethium Sm:Samarium Eu:Europium Gd:Gadolinium Tb:Terbium Dy:Dysprosium Ho:Holmium Er:Erbium Tm:Thulium Yb:Ytterbium
+Lu:Lutetium Hf:Hafnium Ta:Tantalum W:Tungsten Re:Rhenium Os:Osmium Ir:Iridium Pt:Platinum Au:Gold Hg:Mercury
+Tl:Thallium Pb:Lead Bi:Bismuth Po:Polonium At:Astatine Rn:Radon Fr:Francium Ra:Radium Ac:Actinium Th:Thorium
+Pa:Protactinium U:Uranium Np:Neptunium Pu:Plutonium Am:Americium Cm:Curium Bk:Berkelium Cf:Californium Es:Einsteinium Fm:Fermium
+Md:Mendelevium No:Nobelium Lr:Lawrencium Rf:Rutherfordium Db:Dubnium Sg:Seaborgium Bh:Bohrium Hs:Hassium Mt:Meitnerium Ds:Darmstadtium
+Rg:Roentgenium Cn:Copernicium Nh:Nihonium Fl:Flerovium Mc:Moscovium Lv:Livermorium Ts:Tennessine Og:Oganesson
+`.trim().split(/\s+/);
+
+/*
+ * Compact rounded solar/CI-mixture inputs: symbol, atomic weight,
+ * log10(number per H) + 12. Solar reference: Asplund et al. (2021).
+ * CI-like Li is used rather than the depleted solar photospheric value.
+ * Trace entries are representative estimates, not a transcription of one table.
+ */
+const abundanceText = `
+H 1.008 12; He 4.003 10.92; Li 6.94 3.25; Be 9.01 1.32; B 10.81 2.70;
+C 12.011 8.46; N 14.007 7.83; O 15.999 8.69; F 19.00 4.40; Ne 20.18 8.06;
+Na 22.99 6.22; Mg 24.31 7.55; Al 26.98 6.43; Si 28.09 7.51; P 30.97 5.41;
+S 32.06 7.12; Cl 35.45 5.31; Ar 39.95 6.38; K 39.10 5.07; Ca 40.08 6.30;
+Sc 44.96 3.14; Ti 47.87 4.97; V 50.94 3.90; Cr 52.00 5.62; Mn 54.94 5.42;
+Fe 55.85 7.46; Co 58.93 4.94; Ni 58.69 6.20; Cu 63.55 4.18; Zn 65.38 4.56;
+Ga 69.72 3.02; Ge 72.63 3.62; As 74.92 2.30; Se 78.97 3.34; Br 79.90 2.54;
+Kr 83.80 3.12; Rb 85.47 2.32; Sr 87.62 2.83; Y 88.91 2.21; Zr 91.22 2.59;
+Nb 92.91 1.47; Mo 95.95 1.88; Ru 101.07 1.75; Rh 102.91 .78; Pd 106.42 1.57;
+Ag 107.87 .96; Cd 112.41 1.71; In 114.82 .80; Sn 118.71 2.07; Sb 121.76 1.01;
+Te 127.60 2.18; I 126.90 1.55; Xe 131.29 2.22; Cs 132.91 1.08; Ba 137.33 2.27;
+La 138.91 1.11; Ce 140.12 1.58; Pr 140.91 .75; Nd 144.24 1.42; Sm 150.36 .95;
+Eu 151.96 .52; Gd 157.25 1.08; Tb 158.93 .31; Dy 162.50 1.10; Ho 164.93 .48;
+Er 167.26 .93; Tm 168.93 .11; Yb 173.05 .85; Lu 174.97 .10; Hf 178.49 .85;
+Ta 180.95 -.15; W 183.84 .79; Re 186.21 .26; Os 190.23 1.35; Ir 192.22 1.32;
+Pt 195.08 1.61; Au 196.97 .91; Hg 200.59 1.17; Tl 204.38 .90; Pb 207.2 1.95;
+Bi 208.98 .65; Th 232.04 .03; U 238.03 -.54
+`;
+const table = new Map(abundanceText.trim().split(";").map(row=>{
+  const [s,w,log]=row.trim().split(/\s+/);
+  return [s,[Number(w),Number(log)]];
+}));
+const ELEMENTS = Object.freeze(periodic.map((entry,i)=>{
+  const [symbol,name]=entry.split(":");
+  const ref=table.get(symbol);
+  return Object.freeze({i,z:i+1,symbol,name,weight:ref?.[0]??null,log:ref?.[1]??null,modeled:!!ref});
+}));
+const I = Object.freeze(Object.fromEntries(ELEMENTS.map(e=>[e.symbol,e.i])));
+const NE = ELEMENTS.length;
+const vec = () => new Float64Array(NE);
+function sum(v) { let m=0; for(let j=0;j<NE;j++) m+=v[j]; return m; }
+function plus(dst,src,f=1) {
+  for(let j=0;j<NE;j++) dst[j]+=src[j]*f;
+  return dst;
+}
+function take(dst,src,f=1) {
+  if (!(f>0)) return;
+  if (f>=1) { plus(dst,src); src.fill(0); return; }
+  for (let j=0;j<NE;j++) {
+    const n=src[j]*f;
+    src[j]-=n; dst[j]+=n;
+  }
+}
+function move(dst,src,m,available=sum(src)) {
+  if (!(m>0 && available>0)) return 0;
+  take(dst,src,Math.min(1,m/available));
+  return Math.min(m,available);
+}
+function mixture(feh) {
+  const x=vec();
+  for(const e of ELEMENTS) if(e.modeled && e.symbol!=="He")
+    x[e.i]=e.weight*10**(e.log-12+(e.z>2?feh:0));
+  const scale=.728/sum(x);
+  for(let i=0;i<NE;i++) x[i]*=scale;
+  x[I.He]=.272; // Adopted initial He mass fraction, not photospheric He/H.
+  return x;
+}
+const SOURCES = Object.freeze([
+  ["Solar abundances - Asplund, Amarsi & Grevesse (2021)","https://doi.org/10.1051/0004-6361/202140445"],
+  ["Stellar evolution reference - MIST, Choi et al. (2016)","https://doi.org/10.3847/0004-637X/823/2/102"],
+  ["White-dwarf initial–final mass relation - Cummings et al. (2018)","https://arxiv.org/abs/1809.01673"],
+  ["Viscous disks - Lynden-Bell & Pringle (1974)","https://doi.org/10.1093/mnras/168.3.603"],
+  ["Dust growth and drift - Birnstiel, Klahr & Ercolano (2012)","https://doi.org/10.1051/0004-6361/201118136"],
+  ["Habitable-zone flux limits - Kopparapu et al. (2014)","https://doi.org/10.1088/2041-8205/787/2/L29"]
+]);
+const DEFAULT = Object.freeze({
+  mass:1, feh:0, disk:.045, size:50, alpha:.002, uv:1, density:1e5, cool:2,
+  seed:"first-light", bio:"off"
+});
+const PRESETS = Object.freeze({
+  solar:DEFAULT,
+  cool:Object.freeze({...DEFAULT, mass:.84, feh:-.48, disk:.041, size:45, uv:.72, seed:"old-ember"}),
+  compact:Object.freeze({...DEFAULT, mass:.98, feh:.27, disk:.065, size:27, alpha:.0013, seed:"copper-cloud"}),
+  warm:Object.freeze({...DEFAULT, mass:1.43, feh:.12, disk:.051, size:67, uv:2.15, alpha:.0035, seed:"blue-hour"})
+});
+function config(o={}) {
+  const n=(k,a,b)=>{
+    const v=o[k]==null || o[k]==="" ? NaN : Number(o[k]);
+    return Number.isFinite(v)?clamp(v,a,b):DEFAULT[k];
+  };
+  return Object.freeze({
+    ...o, mass:n("mass",.8,1.5),feh:n("feh",-.6,.4),disk:n("disk",.012,.09),
+    size:n("size",22,90),alpha:n("alpha",.0004,.01),uv:n("uv",.4,3.2),
+    density:n("density",3e4,1e6),cool:n("cool",.5,5),
+    seed:String(o.seed??DEFAULT.seed).trim().slice(0,80)||DEFAULT.seed,
+    bio:["off","earth","rare","custom"].includes(o.bio)?o.bio:"off"
+  });
+}
+
+const PHASES = Object.freeze([
+  "Molecular core collapse","Protostar","Pre-main sequence","Main sequence",
+  "Subgiant","Red-giant branch","Core helium burning",
+  "Asymptotic giant branch","Post-AGB / envelope dispersal","White dwarf"
+]);
+
+/*
+ * Reduced-order track. These are analytic phase scalings, not imported MIST
+ * points. The low-mass IFMR branch uses Cummings et al.; the rest is an
+ * order-of-magnitude stellar model. Cooling law is Mestel-like.
+ */
+function makeTrack(m,feh,infall,coolGyr=2) {
+  const msLife=10.2e9*m**-3.1*10**(.10*feh);
+  const zams=infall+38e6*m**-2.4*10**(.04*feh);
+  const tams=zams+msLife, rgb=tams+.047*msLife, he=rgb+.062*msLife;
+  const agb=he+1.03e8*m**-.55, post=agb+1.2e7*m**-.6, wd=post+1.25e5*m**-1.4;
+  const mf=.489+.080*Math.max(.83,m);
+  const l0=.70*m**4*10**(-.16*feh), r0=.89*m**.83*10**(.045*feh);
+  const rt=175*m**.24*10**(.045*feh), peak=2070*m**.35;
+  const ra=218*m**.30, la=4400*m**.67;
+  const rw=.0112*Math.sqrt((1.44/mf)**(2/3)-(mf/1.44)**(2/3));
+  return {m,feh,infall,msLife,zams,tams,rgb,he,agb,post,wd,mf,l0,r0,rt,peak,ra,la,rw,
+    end:wd+coolGyr*1e9};
+}
+function profile(tr,t,mass,accretion=0) {
+  const {m,infall,zams,tams,rgb,he,agb,post,wd,mf,l0,r0,rt,peak,ra,la,rw}=tr;
+  const lt=l0*2.32, rT=r0*1.49;
+  const ignition=Math.min(.474,mf-.035), coCore=mf-.012, msCore=.126*m;
+  let stage,L,R,c=0,co=0,w=0,f;
+  if(t<infall){
+    stage=mass>=.012?1:0;
+    const a=clamp(mass/m,.003,1.1);
+    R=stage?2.8*m**.55*a**.32:0;
+    // ~31 Lsun per (Msun × 10^-6 Msun/yr / Rsun); adopt 55% efficiency.
+    L=stage?2.0*m**1.65*a**1.6+17.3*mass*accretion*1e6/Math.max(.2,R):.008;
+  }else if(t<zams){
+    stage=2; f=smooth((t-infall)/(zams-infall));
+    L=geom(2.0*m**1.65,l0,f)+17.3*mass*accretion*1e6/Math.max(.2,r0);
+    R=geom(2.8*m**.55,r0,f);
+  }else if(t<tams){
+    stage=3; f=(t-zams)/(tams-zams);
+    L=l0*(1+.75*f+.57*f*f); R=r0*(1+.23*f+.26*f*f);
+    // Steady core growth with luminosity, expressed as a processed reservoir.
+    c=msCore*(f+.375*f*f+.19*f*f*f)/1.565;
+  }else if(t<rgb){
+    stage=4; f=(t-tams)/(rgb-tams);
+    L=geom(lt,7.2*m**2,f); R=geom(rT,3.4*m**.8,f);
+    c=mix(msCore,msCore+.035,smooth(f));
+  }else if(t<he){
+    stage=5; f=(t-rgb)/(he-rgb);
+    L=geom(7.2*m**2,peak,f**1.5); R=geom(3.4*m**.8,rt,f**1.5);
+    c=mix(msCore+.035,ignition,f**1.5); w=.27*f**4;
+  }else if(t<agb){
+    stage=6; f=(t-he)/(agb-he);
+    if(f<.055){ L=geom(peak,49*m,smooth(f/.055)); R=geom(rt,10.5*m,smooth(f/.055)); }
+    else { L=geom(49*m,94*m,(f-.055)/.945); R=geom(10.5*m,21*m,(f-.055)/.945); }
+    c=mix(ignition,ignition+.005,f); co=.91*c*smooth(f); w=.27+.025*f;
+  }else if(t<post){
+    stage=7; f=(t-agb)/(post-agb);
+    L=geom(94*m,la,f**.72); R=geom(21*m,ra,f**.8);
+    c=mix(ignition+.005,coCore,smooth(f)); co=c*mix(.91,.955,f); w=.295+.68*f**3;
+  }else if(t<wd){
+    stage=8; f=(t-post)/(wd-post);
+    L=geom(la,.16,smooth((f-.32)/.68)); R=geom(ra,rw,smooth(f));
+    c=coCore; co=.955*c; w=mix(.975,1,smooth(f));
+  }else{
+    stage=9; R=rw; L=.16*(1+(t-wd)/3e6)**-1.22;
+    c=coCore; co=.955*c; w=1;
+  }
+  return {stage,phase:PHASES[stage],lum:L,radius:R,
+    teff:R>0?SOLAR_T*(L/(R*R))**.25:null,
+    coreGoal:c, carbonOxygenGoal:co, windGoal:Math.max(0,m-mf)*w};
+}
+
+/* The disk is in x-y. Orbital elements independently resolve inclination
+   and longitude of ascending node. These helpers return AU coordinates. */
+function meanAt(b,t=b.epoch) {
+  return wrap(b.mean+TAU*Math.sqrt(b.central/b.a**3)*(t-b.epoch));
+}
+function ellipsePoint(b,E,out=new Float64Array(3)) {
+  const x=b.a*(Math.cos(E)-b.e), y=b.a*Math.sqrt(1-b.e*b.e)*Math.sin(E);
+  const u=x*Math.cos(b.arg)-y*Math.sin(b.arg), v=x*Math.sin(b.arg)+y*Math.cos(b.arg);
+  const w=v*Math.cos(b.i);
+  out[0]=u*Math.cos(b.node)-w*Math.sin(b.node);
+  out[1]=u*Math.sin(b.node)+w*Math.cos(b.node);
+  out[2]=v*Math.sin(b.i);
+  return out;
+}
+function orbitPoint(b,M=meanAt(b),out=new Float64Array(3)) {
+  M=wrap(M);
+  let E=b.e<.8?M:Math.PI;
+  for(let j=0;j<16;j++){
+    const d=(E-b.e*Math.sin(E)-M)/(1-b.e*Math.cos(E));
+    E-=d;
+    if(Math.abs(d)<1e-11)break;
+  }
+  return ellipsePoint(b,E,out);
+}
+function position(b,t=b.epoch,out=new Float64Array(3)) { return orbitPoint(b,meanAt(b,t),out); }
+
+const RIN=.055, ROUT=220, NZ=35, DLOG=Math.log(ROUT/RIN)/NZ;
+function zone(i,rng) {
+  const inner=RIN*Math.exp(i*DLOG), outer=RIN*Math.exp((i+1)*DLOG);
+  const r=Math.sqrt(inner*outer);
+  return {id:`ring-${i+1}`,kind:"zone",name:`Disk annulus ${i+1}`,inner,outer,r,
+    area:Math.PI*(outer*outer-inner*inner), gas:vec(),dust:vec(),peb:vec(),swarm:vec(),
+    temp:11,h:.06,q:Infinity,st:0,growth:0,gm:0,dm:0,pm:0,sm:0,nu:0,drift:0,photo:0,
+    trap:mix(1.15,3.4,rng()),nursery:0,threshold:-Math.log(Math.max(1e-12,1-rng())),
+    spawned:0, swarmSeen:false, last:0};
+}
+function contents(z) {
+  z.gm=sum(z.gas); z.dm=sum(z.dust); z.pm=sum(z.peb); z.sm=sum(z.swarm);
+}
+const cold = (t,k,w) => smooth((k+w-t)/(2*w));
+function solidFraction(j,t) {
+  if(j===I.O) return .23*cold(t,1310,140)+.46*cold(t,166,18)+.15*cold(t,47,11);
+  if(j===I.C) return .20*cold(t,480,85)+.30*cold(t,69,13)+.32*cold(t,27,7);
+  if(j===I.N) return .08*cold(t,108,21)+.77*cold(t,26,7);
+  if(j===I.S) return .57*cold(t,670,90)+.32*cold(t,92,15);
+  if(j===I.P) return .93*cold(t,1170,130);
+  if(j===I.Ne) return 0;
+  if(j===I.Ar || j===I.Kr || j===I.Xe) return .70*cold(t,36,13);
+  if(j===I.F || j===I.Cl || j===I.Br || j===I.I) return .84*cold(t,700,95);
+  if(j===I.Na || j===I.K || j===I.Zn || j===I.Hg) return .92*cold(t,930,145);
+  return .995*cold(t,1340,150);
+}
+function adjustSolid(z,j,target,f) {
+  const d=z.dust[j], p=z.peb[j], now=d+p, delta=(target-now)*f;
+  if(delta>0){
+    const n=Math.min(delta,z.gas[j]);
+    z.gas[j]-=n; z.dust[j]+=n;
+  }else if(delta<0 && now>0){
+    const k=Math.min(1,-delta/now), a=d*k, b=p*k;
+    z.dust[j]-=a; z.peb[j]-=b; z.gas[j]+=a+b;
+  }
+}
+function condense(z,dt) {
+  const f=frac(dt/(340+45*z.r)), t=z.temp;
+  for(let j=2;j<NE;j++){
+    const stock=z.gas[j]+z.dust[j]+z.peb[j];
+    if(stock>0)adjustSolid(z,j,stock*solidFraction(j,t),f);
+  }
+  const o=z.dust[I.O]+z.peb[I.O];
+  const oIce=Math.min(o,(z.gas[I.O]+o)*.46*cold(t,166,18));
+  adjustSolid(z,I.H,Math.min(z.gas[I.H]+z.dust[I.H]+z.peb[I.H],oIce*.126),f);
+}
+function waterIce(b) {
+  const s=b.solid;
+  const mineralO=.67*s[I.Si]+.62*s[I.Mg]+.18*s[I.Fe]+.88*s[I.Al];
+  return Math.max(0,Math.min(8.94*s[I.H],1.126*(s[I.O]-mineralO)));
+}
+function recount(b) {
+  b.solidMass=sum(b.solid); b.envelopeMass=sum(b.env); b.atmosphereMass=sum(b.atm);
+  b.mass=b.solidMass+b.envelopeMass+b.atmosphereMass;
+  b.iceMass=waterIce(b);
+  const m=b.mass/EM, env=b.envelopeMass/Math.max(1e-30,b.mass);
+  const ice=unit(b.iceMass/Math.max(1e-30,b.solidMass));
+  const rocky=(m<.05 ? .05**.27*(m/.05)**(1/3) : m**.27)*(1+.26*ice);
+  if(env>.42 && m>17)b.radiusEarth=clamp(8.6*(m/90)**.15,5.6,14);
+  else if(env>.013)b.radiusEarth=Math.min(9,rocky+3.2*env**.47*(m/5)**.08);
+  else b.radiusEarth=rocky;
+  b.type=env>.42 && m>17?"Gas giant":env>.035 && m>1.2?"Envelope-rich world":
+    m>=.10?(ice>.25?"Ice-rich world":"Rock-dominated world"):"Embryo";
+}
+
+class Model {
+  constructor(options={},hooks={}) {
+    this.cfg=config(options);
+    this.hooks=hooks;
+    this.rng=seeded(`${this.cfg.seed}/physics`);
+    this.t=0; this.tick=0; this.serial=0; this.events=[];
+    this.bodies=[]; this.archive=[];
+    this.lost={infall:vec(),photo:vec(),debris:vec(),wind:vec(),ejected:vec(),escape:vec()};
+    this.nuclear=vec();
+    const gasRho=this.cfg.density*1e6*2.33*1.6735575e-27;
+    this.freefall=Math.sqrt(3*Math.PI/(32*GSI*gasRho))/YR;
+    this.infall=2.7*this.freefall;
+    this.efficiency=.72;
+    const cloudMass=this.cfg.mass*(1+this.cfg.disk)/this.efficiency;
+    this.initial=mixture(this.cfg.feh);
+    for(let j=0;j<NE;j++)this.initial[j]*=cloudMass;
+    this.core={id:"core",kind:"core",name:"Natal molecular core",stock:this.initial.slice(),mass:cloudMass};
+    this.star={id:"star",kind:"star",name:"Central star",stock:vec(),ash:vec(),
+      mass:0,wind:0,windRate:0,coProduced:0,windNoted:false};
+    this.disk={id:"disk",kind:"disk",name:"Circumstellar disk",mass:0,gas:0,dust:0,pebbles:0,
+      swarms:0,peakGas:0,live:true,dispersal:null,minQ:Infinity,unstableTime:0,unstableNoted:false};
+    this.nebula={id:"nebula",kind:"nebula",name:"Stellar wind ejecta",stock:this.lost.wind,mass:0};
+    this.zones=Array.from({length:NZ},(_,i)=>zone(i,this.rng));
+    this.objects=new Map([this.core,this.star,this.disk,this.nebula,...this.zones].map(o=>[o.id,o]));
+    this.workspace=Object.fromEntries(["left","right","inv","cp","tmp","weight"].map(k=>[k,new Float64Array(NZ)]));
+    this.feed=vec();
+    this.track=makeTrack(this.cfg.mass,this.cfg.feh,this.infall,this.cfg.cool);
+    this.lockAt=10e6; this.trackLocked=false;
+    Object.assign(this.star,profile(this.track,0,0,0));
+    this.emit("stellar","Molecular core begins to collapse",
+      `${fixed(cloudMass,3)} M☉ in the core; gravitational free-fall scale ${years(this.freefall)}.`,"core");
+  }
+  get end(){return this.track.end;}
+  get(id){return this.objects.get(id)||null;}
+  emit(category,title,detail="",id=null,important=true){
+    const e={seq:this.events.length+1,t:this.t,category,title,detail,id,important};
+    this.events.push(e);
+    return e;
+  }
+  zoneAt(r){
+    if(r<RIN || r>ROUT || !Number.isFinite(r))return null;
+    return this.zones[clamp(Math.floor(Math.log(r/RIN)/DLOG),0,NZ-1)];
+  }
+  inventory(o) {
+    if(typeof o==="string")o=this.get(o);
+    const out=vec();
+    if(!o)return out;
+    if(o.kind==="disk"){
+      for(const z of this.zones)for(const v of [z.gas,z.dust,z.peb,z.swarm])plus(out,v);
+    }else if(o.kind==="zone"){
+      for(const v of [o.gas,o.dust,o.peb,o.swarm])plus(out,v);
+    }else if(o.kind==="star"){
+      plus(out,o.stock); plus(out,o.ash);
+    }else if(o.kind==="body"){
+      const b=o.snapshot||o;
+      plus(out,b.solid); plus(out,b.env); plus(out,b.atm);
+    }else if(o.stock)plus(out,o.stock);
+    return out;
+  }
+  audit() {
+    const total=vec();
+    let min=0;
+    const tally = v => {
+      plus(total,v);
+      for(let i=0;i<NE;i++)min=Math.min(min,v[i]);
+    };
+    tally(this.core.stock); tally(this.star.stock); tally(this.star.ash);
+    for(const v of Object.values(this.lost))tally(v);
+    for(const z of this.zones)for(const v of [z.gas,z.dust,z.peb,z.swarm])tally(v);
+    for(const b of this.bodies)if(b.state==="bound")for(const v of [b.solid,b.env,b.atm])tally(v);
+    let maxError=0, element="H";
+    for(const e of ELEMENTS){
+      const error=Math.abs(total[e.i]-this.initial[e.i]-this.nuclear[e.i]);
+      if(error>maxError){maxError=error;element=e.symbol;}
+    }
+    const mass=sum(total), expected=sum(this.initial), massError=mass-expected;
+    return {mass,expected,massError,maxError,element,min,ok:min>=-1e-14 && maxError<2e-9 && Math.abs(massError)<2e-9};
+  }
+  refreshStar(){this.star.mass=sum(this.star.stock)+sum(this.star.ash);}
+
+  collapse() {
+    if(this.core.mass<=0)return 0;
+    const c=this.core, s=this.star, w=this.workspace.weight;
+    const f=smooth(this.t/this.infall), remaining=sum(this.initial)*(1-f);
+    const available=c.mass, leaving=clamp(available-remaining,0,available);
+    if(leaving<=0)return 0;
+    const direct=leaving*this.efficiency/(1+this.cfg.disk);
+    const diskFeed=leaving*this.efficiency-direct;
+    move(this.lost.infall,c.stock,leaving*(1-this.efficiency),available);
+    move(s.stock,c.stock,direct,sum(c.stock));
+    this.feed.fill(0);
+    if(this.t>=this.infall)take(this.feed,c.stock);
+    else move(this.feed,c.stock,diskFeed,sum(c.stock));
+    c.mass=sum(c.stock);
+    const rc=this.cfg.size*mix(.17,1,f**1.6);
+    let norm=0;
+    for(let i=0;i<NZ;i++) {
+      const z=this.zones[i];
+      w[i]=(Math.exp(-z.inner/rc)-Math.exp(-z.outer/rc)); norm+=w[i];
+    }
+    for(let i=0;i<NZ;i++)plus(this.zones[i].gas,this.feed,w[i]/norm);
+    this.feed.fill(0);
+    return direct;
+  }
+  burnAndWind(dt) {
+    const s=this.star, ash=s.ash, change=this.nuclear;
+    const previousH=ash[I.H];
+    move(ash,s.stock,s.coreGoal-sum(ash));
+    // Baryonic bookkeeping: ignore the small fusion mass defect; H→He and He→C/O
+    // stand for net ash production, not an isotope or stellar structure network.
+    const h=Math.max(0,ash[I.H]-previousH);
+    ash[I.H]-=h; ash[I.He]+=h; change[I.H]-=h; change[I.He]+=h;
+    const he=Math.min(ash[I.He],Math.max(0,s.carbonOxygenGoal-s.coProduced));
+    ash[I.He]-=he; ash[I.C]+=.40*he; ash[I.O]+=.60*he; s.coProduced+=he;
+    change[I.He]-=he; change[I.C]+=.40*he; change[I.O]+=.60*he;
+    const dw=move(this.lost.wind,s.stock,Math.max(0,s.windGoal-s.wind));
+    s.wind+=dw; s.windRate=dw/dt; this.nebula.mass=s.wind;
+    if(!s.windNoted && s.wind>.02*this.track.m){
+      s.windNoted=true;
+      this.emit("stellar","Sustained stellar mass loss",
+        `The star has expelled ${fixed(s.wind,3)} M☉. Slow mass loss expands unperturbed orbits.`,"nebula");
+    }
+    this.refreshStar();
+  }
+
+  /*
+   * Finite-volume thin-disk transport:
+   * F_(i+1/2)=6π√r_edge Δ(νΣ√r)/Δr, positive inward.
+   * Backward Euler + tridiagonal solve, with shared coefficients for all
+   * elements. Inner boundary accretes onto the star; outer boundary has zero
+   * viscous flux. A separate distributed photoevaporative sink is resolved.
+   */
+  viscousGas(dt) {
+    const z=this.zones,L=NZ-1,{left,right,inv,cp,tmp}=this.workspace;
+    for(let i=0;i<NZ;i++){
+      const a=z[i], g=a.nu*Math.sqrt(a.r)/a.area;
+      left[i]=6*Math.PI*Math.sqrt(a.inner)*g/(a.r-(i?z[i-1].r:a.inner));
+      right[i]=i<L?6*Math.PI*Math.sqrt(a.outer)*g/(z[i+1].r-a.r):0;
+    }
+    for(let i=0;i<NZ;i++){
+      inv[i]=1/(1+dt*(left[i]+right[i]+z[i].photo)+(i?dt*right[i-1]*cp[i-1]:0));
+      cp[i]=i<L?-dt*left[i+1]*inv[i]:0;
+    }
+    const wind=this.lost.photo, star=this.star.stock;
+    for(let j=0;j<NE;j++){
+      for(let i=0;i<NZ;i++)
+        tmp[i]=(z[i].gas[j]+(i?dt*right[i-1]*tmp[i-1]:0))*inv[i];
+      let next=0,escape=0;
+      for(let i=L;i>=0;i--){
+        const v=tmp[i]-cp[i]*next;
+        z[i].gas[j]=v; next=v; escape+=v*z[i].photo;
+      }
+      star[j]+=z[0].gas[j]*dt*left[0];
+      wind[j]+=dt*escape;
+    }
+  }
+  updateDisk(dt) {
+    const cfg=this.cfg,s=this.star,d=this.disk;
+    const m=Math.max(.038,s.mass);
+    const afterInfall=this.t>=this.infall;
+    const expose=afterInfall?1:.15;
+    const clearing=1+6.5/(1+(d.gas/(.0038*cfg.mass))**2);
+    const accScale=Math.max(0,d.gas)/.018;
+    let minimumQ=Infinity;
+    for(const z of this.zones){
+      const r=z.r,omega=TAU*Math.sqrt(m/r**3);
+      const tirr=169*Math.max(.015,s.lum)**.25/Math.sqrt(r);
+      const tvis=170*(accScale*m*cfg.alpha/.002)**.25/r**.75;
+      z.temp=(11**4+tirr**4+tvis**4)**.25;
+      z.h=clamp(.0335*Math.sqrt((z.temp/280)*r/m),.012,.24);
+      z.nu=cfg.alpha*z.h*z.h*r*r*omega;
+      z.photo=expose*cfg.uv**.78*clearing*(.49+.78*r/(r+15))/3.2e6;
+      z.last=this.t;
+      condense(z,dt);
+      const g=sum(z.gas), dust=sum(z.dust), pebs=sum(z.peb);
+      z.q=g>1e-14?z.h*m*z.area/(Math.PI*r*r*g):Infinity;
+      if(s.mass>.12)minimumQ=Math.min(minimumQ,z.q);
+      const sigma=g/z.area, solids=(dust+pebs)/Math.max(1e-20,g);
+      if(s.mass>.02 && sigma>1e-10){
+        const cs=.994e3*Math.sqrt(z.temp/280);
+        const vFrag=mix(1.55,8.5,cold(z.temp,165,27));
+        const stFrag=(vFrag/cs)**2/(3*cfg.alpha);
+        const stDrift=solids/(2.5*z.h*z.h);
+        z.st=clamp(Math.min(stFrag,stDrift),1e-5,.26);
+        take(z.peb,z.dust,frac(dt/Math.max(3900,15/(omega*clamp(solids,.0007,.065)))));
+        const enhancement=z.trap*(1+.8*Math.exp(-(((z.temp-155)/32)**2)));
+        const mid=sum(z.peb)/Math.max(g,1e-16)*Math.sqrt(1+z.st/cfg.alpha)*enhancement;
+        // A slow planetesimal background plus a concentration-dependent channel.
+        // This is a conversion proxy, not a streaming-instability calculation.
+        const efficient=smooth((mid-.035)/.19)*unit(.10+z.st/.037);
+        z.growth=(.025+.90*efficient)/(22500+730/omega);
+        take(z.swarm,z.peb,frac(dt*z.growth));
+        z.drift=2.5*z.h*z.h*omega*z.st/(1+z.st*z.st)*r/(z.outer-z.inner);
+      }else{
+        z.st=0; z.growth=0; z.drift=0;
+        if(afterInfall){
+          const f=frac(dt/(2.4e5*Math.sqrt(Math.max(1,r))));
+          take(this.lost.debris,z.dust,f); take(this.lost.debris,z.peb,f*.6);
+        }
+      }
+    }
+    d.minQ=minimumQ;
+    d.unstableTime=minimumQ<1?d.unstableTime+dt:0;
+    if(!d.unstableNoted && d.unstableTime>22000){
+      d.unstableNoted=true;
+      this.emit("formation","Disk approaches gravitational instability",
+        `Minimum Toomre Q is ${fixed(minimumQ)}. Self-gravitating disk fragmentation is outside this model.`,"disk");
+    }
+    this.viscousGas(dt);
+    // First-order implicit inward transport of pebbles. The donor is processed
+    // before the recipient, so the flow remains positive at large drift rates.
+    for(let i=NZ-1;i>=0;i--){
+      const z=this.zones[i], k=dt*z.drift;
+      take(i?this.zones[i-1].peb:s.stock,z.peb,k/(1+k));
+    }
+    for(const z of this.zones){
+      contents(z);
+      if(!z.swarmSeen && z.sm>EM*.004){
+        z.swarmSeen=true;
+        this.emit("formation","Planetesimal population accumulates",
+          `Solids in the ${fixed(z.inner)}–${fixed(z.outer)} AU annulus are feeding a resolved swarm of small bodies.`,z.id,false);
+      }
+    }
+    this.refreshStar();
+  }
+  summarizeDisk() {
+    const d=this.disk;
+    d.gas=0;d.dust=0;d.pebbles=0;d.swarms=0;
+    for(const z of this.zones){d.gas+=z.gm; d.dust+=z.dm; d.pebbles+=z.pm; d.swarms+=z.sm;}
+    d.mass=d.gas+d.dust+d.pebbles+d.swarms;
+    d.peakGas=Math.max(d.peakGas,d.gas);
+    if(d.dispersal===null && this.t>=this.infall && d.peakGas>0 && d.gas<.05*d.peakGas){
+      d.dispersal=this.t;
+      this.emit("formation","Gas disk dispersal",
+        "Gas mass has fallen below 5% of its peak. Viscous accretion and photoevaporation have depleted the disk.","disk");
+    }
+    if(d.live && d.dispersal!==null && d.gas<2e-8*this.cfg.mass &&
+        d.dust+d.pebbles<2e-8*this.cfg.mass){
+      for(const z of this.zones){
+        take(this.lost.photo,z.gas); take(this.lost.debris,z.dust); take(this.lost.debris,z.peb);
+        contents(z);
+      }
+      d.live=false; d.gas=0; d.dust=0; d.pebbles=0; d.mass=d.swarms;
+      this.emit("formation","Debris-dominated system",
+        "The remaining fine material fell below the model's active-disk resolution. Bound planetesimal reservoirs remain selectable.","disk");
+    }
+  }
+
+  seedBodies(dt) {
+    const m=this.star.mass;
+    if(m<.12)return;
+    let bound=this.bodies.filter(b=>b.state==="bound").length;
+    for(const z of this.zones){
+      if(bound>=22 || this.serial>=64)break;
+      if(z.sm<.019*EM || z.spawned>=2)continue;
+      // The integrated seed opportunity grows with the local swarm, not age alone.
+      const om=TAU*Math.sqrt(m/z.r**3);
+      z.nursery+=dt*clamp((z.sm/EM-.018)/.11,0,2.5)/(44000+950/om);
+      if(z.nursery<z.threshold)continue;
+      const a=z.r*Math.exp(mix(-.23,.23,this.rng())*DLOG);
+      const crowded=this.bodies.some(b=>b.state==="bound" &&
+          Math.abs(b.a-a)<Math.max(.11*a,4*a*((b.mass+.01*EM)/(3*m))**(1/3)));
+      if(crowded)continue;
+      const serial=++this.serial;
+      const b={id:`body-${serial}`,kind:"body",name:`Body ${String(serial).padStart(2,"0")}`,
+        state:"bound",born:this.t,epoch:this.t,central:m,
+        a,e:clamp(Math.abs(normal(this.rng))*.013,.001,.055),
+        i:clamp(Math.abs(normal(this.rng))*.38*z.h,.001,.12),
+        node:TAU*this.rng(),arg:TAU*this.rng(),mean:TAU*this.rng(),
+        solid:vec(),env:vec(),atm:vec(),planetNoted:false,gasNoted:false,scatterNoted:false};
+      move(b.solid,z.swarm,Math.min(z.sm*.29,EM*mix(.0045,.013,this.rng())),z.sm);
+      recount(b); contents(z);
+      z.spawned++; z.nursery=0; z.threshold=-Math.log(Math.max(1e-12,1-this.rng()));
+      this.bodies.push(b);this.objects.set(b.id,b);bound++;
+      this.emit("formation",`${b.name} becomes a resolved embryo`,
+        `${fixed(b.mass/EM,4)} M⊕ assembled out of the planetesimal population at ${fixed(b.a)} AU.`,b.id);
+    }
+  }
+  growAndMigrate(b,z,dt) {
+    const m=this.star.mass, a=b.a, om=TAU*Math.sqrt(m/a**3);
+    const hill=a*(b.mass/(3*m))**(1/3);
+    const cross=om*hill*hill/z.area;
+    const excitation=1/(1+(b.e/Math.max(.018,3*hill/a))**2);
+    move(b.solid,z.swarm,z.sm*frac(.29*cross*excitation*dt),z.sm);
+    move(b.solid,z.peb,z.pm*frac(.70*cross*excitation*dt),z.pm);
+    const solids=sum(b.solid), core=solids/EM, g=z.gm;
+    if(g>1e-11 && core>.11){
+      let want=0;
+      if(core>=3.4){
+        // Envelope cooling bottleneck, subject to the local disk supply.
+        const kh=Math.max(18000,3.2e6*(core/5)**-3);
+        want=(solids+b.envelopeMass)*frac(dt/kh);
+      }else{
+        const cap=.0025*solids*core**1.25;
+        want=Math.max(0,cap-b.envelopeMass)*frac(dt/4.5e5);
+      }
+      const supply=g*frac(dt*(.09+Math.min(1,core/45))*z.nu/(z.r*z.r));
+      move(b.env,z.gas,Math.min(want,supply,Math.max(0,6*318*EM-solids-b.envelopeMass)),g);
+    }
+    recount(b); contents(z);
+    if(z.gm>1e-11 && this.disk.dispersal===null){
+      const sigma=z.gm/z.area, q=b.mass/m, h=z.h;
+      let tau=.29*(m/b.mass)*(m/(sigma*a*a))*h*h/om;
+      if(q>Math.max(3*h**3,40*this.cfg.alpha*h*h))
+        tau=Math.max(tau,a*a/Math.max(1e-18,z.nu));
+      b.a=Math.max(RIN*1.035,a*Math.exp(-Math.min(.095,dt/tau)));
+      b.e*=Math.exp(-Math.min(1,dt/Math.max(800,1.8*h*h*tau)));
+      b.i*=Math.exp(-Math.min(1,dt/Math.max(1200,2.4*h*h*tau)));
+    }
+  }
+  noteGrowth(b) {
+    if(!b.planetNoted && b.mass>=.10*EM){
+      b.planetNoted=true;
+      this.emit("formation",`${b.name} reaches planet scale`,
+        `Accretion raised its mass to ${fixed(b.mass/EM,3)} M⊕. Its orbit is currently ${fixed(b.a)} AU.`,b.id);
+    }
+    if(!b.gasNoted && b.envelopeMass>.01*b.mass && b.mass>.4*EM){
+      b.gasNoted=true;
+      this.emit("formation",`${b.name} retains a substantial primordial envelope`,
+        `It captured gas while the disk was present; the envelope is now ${fixed(100*b.envelopeMass/b.mass,1)}% of its mass.`,b.id);
+    }
+  }
+  retire(b,state,dst,note,keeper=null) {
+    b.snapshot={solid:b.solid.slice(),env:b.env.slice(),atm:b.atm.slice()};
+    b.state=state; b.removedAt=this.t; b.removalNote=note;
+    if(keeper){
+      take(keeper.solid,b.solid); take(keeper.env,b.env); take(keeper.atm,b.atm);
+    }else{
+      take(dst,b.solid); take(dst,b.env); take(dst,b.atm);
+    }
+    this.archive.push(b);
+  }
+  engulfIfNeeded(b) {
+    if(b.state!=="bound" || this.star.radius<=0)return false;
+    if(b.a*(1-b.e)>this.star.radius*RS+b.radiusEarth*RE)return false;
+    const info=`Its periapsis fell inside the stellar photosphere (${fixed(this.star.radius*RS,3)} AU).`;
+    this.retire(b,"engulfed",this.star.stock,info);
+    this.refreshStar();
+    this.emit("dynamics",`${b.name} is engulfed`,info,b.id);
+    return true;
+  }
+  updateOrbits(dt) {
+    for(const b of this.bodies) {
+      if(b.state!=="bound")continue;
+      b.mean=meanAt(b,this.t); b.epoch=this.t;
+      const m=Math.max(.038,this.star.mass);
+      // Adiabatic response in this track's smooth, isotropic wind model.
+      b.a*=b.central/m; b.central=m;
+      if(this.engulfIfNeeded(b))continue;
+      const z=this.disk.live?this.zoneAt(b.a):null;
+      if(z && (z.sm+z.pm+z.gm)>1e-14)this.growAndMigrate(b,z,dt);
+      if(!this.engulfIfNeeded(b))this.noteGrowth(b);
+    }
+  }
+  encounters(dt) {
+    // Orbit-averaged encounter kernel; not a direct few-body integration.
+    const bs=this.bodies.filter(b=>b.state==="bound").sort((a,b)=>a.a-b.a);
+    const used=new Set(), rng=this.rng, star=this.star.mass;
+    for(let i=0;i<bs.length;i++){
+      const a=bs[i];
+      if(used.has(a)||a.state!=="bound")continue;
+      for(let j=i+1;j<bs.length;j++){
+        const b=bs[j];
+        if(used.has(b)||b.state!=="bound")continue;
+        const r=(a.a+b.a)/2, mh=r*((a.mass+b.mass)/(3*star))**(1/3), d=b.a-a.a;
+        const crossing=a.a*(1+a.e)>=b.a*(1-b.e);
+        if(d>3.35*mh && !crossing)continue;
+        const v=Math.max(.6*mh/r,Math.hypot(.48*(a.e+b.e),.5*(a.i-b.i),.18*d/r));
+        const period=Math.sqrt(r**3/star);
+        const tau=1800*period*(1+4*Math.abs(a.i-b.i)*r/Math.max(mh,1e-9))*(crossing?1:3.2);
+        if(rng()>=frac(dt/tau))continue;
+        used.add(a);used.add(b);
+        const esc2=2*(a.mass+b.mass)*r/(star*Math.max(1e-10,RE*(a.radiusEarth+b.radiusEarth)));
+        const impact=Math.sqrt(1+v*v/esc2);
+        const merge=clamp(.08+.70/(1+3*esc2),.08,.78)*Math.exp(-(Math.max(0,impact-1.65)**2));
+        if(rng()<merge){
+          const keep=a.mass>=b.mass?a:b, drop=keep===a?b:a;
+          const total=keep.mass+drop.mass, share=drop.mass/total;
+          const nextA=total/(keep.mass/keep.a+drop.mass/drop.a);
+          const info=`Intersecting or closely spaced orbits led to a merger; ${fixed(total/EM,3)} M⊕ before impact loss.`;
+          this.retire(drop,"merged",null,`Merged into ${keep.name}.`,keep);
+          keep.a=nextA; keep.e*=1-.7*share; keep.i*=1-.4*share;
+          recount(keep);
+          this.emit("dynamics",`${keep.name} merges with ${drop.name}`,info,keep.id);
+          this.hooks.impact?.(this,keep,drop,impact);
+          this.noteGrowth(keep); this.engulfIfNeeded(keep);
+        }else{
+          // Exchange Keplerian orbital energy. Strong kicks can make the outer
+          // orbit unbound. Eccentricity and inclination excitation are heuristic.
+          const impulse=(.025+.34*rng())*Math.sqrt(esc2)+(.035+.11*rng())*mh/(.025*r);
+          const kick=Math.min(2.2,impulse);
+          const outer=b.a;
+          a.a=1/(1/a.a+(b.mass/a.mass)*kick/outer);
+          if(kick>=1){
+            b.escapeKms=Math.sqrt(G*star*(kick-1)/outer)*AUYR_KMS;
+            const info=`A scattering encounter with ${a.name} gave it nonnegative orbital energy.`;
+            this.retire(b,"ejected",this.lost.ejected,info);
+            this.emit("dynamics",`${b.name} escapes the system`,info,b.id);
+          }else{
+            b.a=outer/(1-kick);
+            b.e=clamp(b.e+kick*.61+.006,.001,.94);
+            b.i=clamp(b.i+.07*kick*rng(),.001,1.1);
+          }
+          a.e=clamp(a.e+kick*.28*unit(b.mass/a.mass)+.004,.001,.94);
+          a.i=clamp(a.i+.04*kick*rng(),.001,1.1);
+          if(!a.scatterNoted && kick>.15 && b.state==="bound"){
+            a.scatterNoted=true;
+            this.emit("dynamics","Gravitational scattering reshapes two orbits",
+              `${a.name} moved inward while ${b.name} gained orbital energy.`,a.id);
+          }
+          this.engulfIfNeeded(a);
+          if(b.state==="bound")this.engulfIfNeeded(b);
+        }
+        break;
+      }
+    }
+  }
+
+  nextTime() {
+    const t=this.t,tr=this.track;
+    const phaseStep=[3600,3600,185000,4e6,1.4e6,1.1e6,420000,44000,850,5e6][this.star.stage];
+    let dt=phaseStep;
+    if(t<this.infall)dt=Math.min(dt,this.infall/102);
+    else if(this.disk.live)dt=Math.min(dt,t<3e6?5200:t<12e6?15000:38000);
+    let next=Math.min(t+dt,tr.end);
+    for(const boundary of [this.infall,this.lockAt,tr.zams,tr.tams,tr.rgb,tr.he,tr.agb,tr.post,tr.wd])
+      if(boundary>t && boundary<next)next=boundary;
+    return next;
+  }
+  step() {
+    if(this.t>=this.end)return false;
+    const t0=this.t, next=this.nextTime(), dt=next-t0;
+    if(!(dt>0))return false;
+    this.t=next;this.tick++;
+    const oldStage=this.star.stage;
+    const accretion=this.collapse()/dt;
+    this.refreshStar();
+    if(!this.trackLocked && this.t>=this.lockAt){
+      this.track=makeTrack(this.star.mass,this.cfg.feh,this.infall,this.cfg.cool);
+      this.trackLocked=true;
+    }
+    Object.assign(this.star,profile(this.track,this.t,this.star.mass,accretion));
+    this.burnAndWind(dt);
+    if(oldStage!==this.star.stage){
+      const note=[
+        "", "A hydrostatic protostellar seed has grown inside the infalling core.",
+        "The envelope has finished feeding the star and disk. The young star continues to contract.",
+        "Sustained core hydrogen burning now dominates the stellar evolution.",
+        "Core hydrogen is depleted; the expanding star is leaving the main sequence.",
+        "Shell burning and envelope expansion are raising the stellar radius and luminosity.",
+        "Helium fusion is building a carbon–oxygen core.",
+        "Shell burning and a growing stellar wind are removing the giant envelope.",
+        "The exposed central star contracts and heats while its ejecta disperse.",
+        `The exposed remnant has a mass of ${fixed(this.star.mass,3)} M☉ and has entered the cooling sequence.`
+      ][this.star.stage];
+      this.emit("stellar",this.star.stage===9?"White dwarf forms":this.star.phase,note,"star");
+    }
+    if(this.disk.live)this.updateDisk(dt);
+    this.updateOrbits(dt);
+    if(this.disk.live){this.seedBodies(dt);this.summarizeDisk();}
+    this.encounters(dt);
+    this.bodies=this.bodies.filter(b=>b.state==="bound");
+    if(this.hooks.world)for(const b of this.bodies)this.hooks.world(this,b,t0,this.t);
+    if(this.t>=this.end)this.emit("stellar","Cooling window complete",
+      `${fixed(this.cfg.cool,1)} Gyr of remnant cooling modeled; ${this.bodies.length} bound resolved bodies remain.`,"star");
+    return true;
+  }
+  // The goal does not set the integration step; two playback schedules
+  // reaching the same computed boundary perform identical model updates.
+  advance(goal,millis=8,limit=512) {
+    if(!Number.isFinite(goal))return true;
+    const target=Math.min(goal,this.end), stop=performance.now()+millis;
+    let i=0;
+    while(this.t<target && this.t<this.end && i<limit && (i===0 || performance.now()<stop)){
+      if(!this.step())break;
+      i++;
+    }
+    return this.t>=Math.min(goal,this.end);
+  }
+}
+
+// Part 2 consumes this API in a separate inline script. The world hook may
+// enrich b.world and move material between b.solid/env/atm and model.lost.escape;
+// call recount(b) after such transfers. Rendering never calls model.rng.
+window.Origins=Object.freeze({
+  Model, DEFAULT, PRESETS, ELEMENTS, I, SOURCES, PHASES, TAU, G, AU, YR, MS, EM, RE, RS,
+  AUYR_KMS, SOLAR_T, RIN, ROUT, clamp, unit, mix, smooth, geom, frac, fixed, years, seeded,
+  vec, sum, plus, take, move, mixture, makeTrack, profile, meanAt, ellipsePoint,
+  orbitPoint, position, waterIce, recount
+});
+})();
+</script>
+<style>
+.scene-label {
+  position:absolute; z-index:1; pointer-events:none; white-space:nowrap;
+  padding:.15rem .43rem; border:1px solid #8ce4dd77; border-radius:.35rem;
+  color:#c9fff8; background:#0b1624e8; font-size:.76rem;
+  transform:translate(7px,-50%);
+}
+#renderStatus {
+  position:absolute; top:5.4rem; left:.85rem; max-width:min(29rem,85vw);
+  padding:.45rem .65rem; color:var(--warm); background:#131d30e8; border-radius:.45rem;
+}
+#objectList details { padding:.2rem 0; }
+#objectList details > div { padding:.25rem 0; }
+#inspect .panel > p:last-child { margin-bottom:0; }
+.elements td:nth-child(2), .elements th:nth-child(2) { width:45%; }
+.model-note { border-left:2px solid var(--edge); padding:.2rem 0 .2rem .65rem; }
+#diagnosticOutput { font-size:.81rem; }
+</style>
+<script>
+(() => {
+"use strict";
+const $ = id => document.getElementById(id);
+const C = window.Origins;
+if (!C) {
+  $("launchStatus").textContent = "Part 1 did not load. Check its two Math.exp corrections and that both code blocks were copied.";
+  return;
+}
+const {Model,DEFAULT,PRESETS,ELEMENTS,I,SOURCES,TAU,AU,YR,MS,EM,RE,RS,
+  clamp,unit,mix,smooth,frac,fixed,years,seeded,vec,sum,plus,take,move,
+  mixture,makeTrack,profile,meanAt,ellipsePoint,orbitPoint,waterIce,recount}=C;
+const PI=Math.PI, gSI=6.67430e-11, oceanEarth=1.37e21/MS;
+const hWater=2.016/18.015, oWater=1-hWater, cCO2=12.011/44.009;
+
+function node(tag,text,cls) {
+  const e=document.createElement(tag);
+  if(text!=null)e.textContent=text;
+  if(cls)e.className=cls;
+  return e;
+}
+function button(text,fn) {
+  const e=node("button",text);
+  e.type="button"; e.addEventListener("click",fn); return e;
+}
+const tiny = (x,d=3) => !Number.isFinite(x)?"-":x===0?"0":
+  Math.abs(x)<.001||Math.abs(x)>=1e5?x.toExponential(2):x.toFixed(d);
+const massEarth = x => `${tiny(x/EM)} M⊕`;
+const massSolar = x => `${tiny(x,5)} M☉`;
+const deg = x => x*180/PI;
+
+/* ---------- Irradiation, atmosphere, and conditional evolution ---------- */
+
+// Kopparapu et al. (2014), 1 Earth mass, runaway and maximum greenhouse.
+// The scene displays this particular guide only for in-range MS spectra.
+function hzBand(star) {
+  if(star.stage!==3 || !(star.teff>=2600 && star.teff<=7200))return null;
+  const d=star.teff-5780;
+  const f=(s,a,b,c,e)=>s+d*(a+d*(b+d*(c+d*e)));
+  const high=f(1.107,1.332e-4,1.58e-8,-8.308e-12,-1.931e-15);
+  const low=f(.356,6.171e-5,1.698e-9,-3.198e-12,-5.575e-16);
+  return {high,low,inner:Math.sqrt(star.lum/high),outer:Math.sqrt(star.lum/low)};
+}
+const BOLOMETRIC_LIMITS = Object.freeze({low: .27, high: 1.12});
+
+function hzRings(star) {
+  // Don't draw rings while the source is still embedded in the natal core.
+  if (star.stage < 2 || !Number.isFinite(star.lum) || star.lum <= 0) return null;
+
+  const spectral = hzBand(star);
+  const {low, high} = spectral ?? BOLOMETRIC_LIMITS;
+
+  // L is in solar luminosities; flux limits are in Earth-flux units.
+  return {
+    inner: Math.sqrt(star.lum / high),
+    outer: Math.sqrt(star.lum / low),
+    provisional: !spectral
+  };
+}
+
+function uvFraction(sim) {
+  const s=sim.star, a=sim.t, sat=1.12e8*sim.track.m**(-2);
+  let f=s.stage<=3 ? .00091*Math.max(1,a/sat)**(-1.34) :
+    s.stage<=7 ? 3.5e-7 : 1e-7;
+  // Hot central stars also contribute a blackbody ionizing tail (>13.6 eV).
+  const y=157821/(s.teff||1);
+  if(y<32){
+    let ion=0;
+    for(let n=1;n<=16;n++)
+      ion+=Math.exp(-n*y)*(y**3/n+3*y*y/(n*n)+6*y/n**3+6/n**4);
+    f+=15*ion/PI**4;
+  }
+  return clamp(f,0,1);
+}
+function columns(b) {
+  const R=Math.max(.01,b.radiusEarth)*RE*AU, area=4*PI*R*R;
+  const kg=b.mass*MS, g=gSI*kg/(R*R), bar=MS*g/(area*1e5);
+  const vap=Math.min(b.atm[I.H]/hWater,b.atm[I.O]/oWater);
+  const co2=Math.min(b.atm[I.C]/cCO2,Math.max(0,b.atm[I.O]-oWater*vap)/(1-cCO2));
+  return {R,area,kg,g,bar,vap,co2,p:bar*(b.envelopeMass+b.atmosphereMass),
+    pVap:bar*vap,pCO2:bar*co2,pPrim:bar*b.envelopeMass};
+}
+function saturation(T) {
+  return .006112*Math.exp(5420*(1/273.15-1/clamp(T,140,647)));
+}
+function climate(sim,b) {
+  const c=columns(b), L=sim.star.lum, a=b.a, e=b.e, band=hzBand(sim.star);
+  const flux=L/(a*a*Math.sqrt(1-e*e)), peak=L/(a*(1-e))**2;
+  const uv=1361*flux*uvFraction(sim);
+  const albedo=.30+.19*smooth((.54-flux)/.33);
+  const eq=278.3*(flux*(1-albedo))**.25;
+  const optical=clamp(.10*Math.sqrt(c.p)+.49*Math.log1p(c.pCO2/.00035)+
+    .35*Math.sqrt(c.pVap/.016)+.032*Math.sqrt(c.pPrim),0,8);
+  const T=eq*(1+.75*optical)**.25;
+  const ice=waterIce(b), water=ice+c.vap, surface=.12*ice;
+  const bulkP=b.solidMass>0?1e6*b.solid[I.P]/b.solidMass:0;
+  const rockContact=unit(1.2-4*ice/Math.max(1e-30,b.solidMass));
+  const accessibleP=bulkP*.01*rockContact;
+  const limits = band ?? BOLOMETRIC_LIMITS;
+  const runaway = flux > limits.high * 1.04;
+  const solidOK=b.solidMass>=.13*EM && b.envelopeMass<.006*b.mass && c.p<=80;
+  const waterOK=surface>=.0005*oceanEarth;
+  const pressureOK=c.p>=.00612;
+  const tempOK=T>=273.16 && T<=385 && c.p>=.90*saturation(T);
+  const lightOK = flux >= limits.low && flux <= limits.high;
+  const seasonal=e<.48 && peak<2.5;
+  const nutrientOK=accessibleP>0;
+  const exposed=solidOK && seasonal;
+  const eligible=exposed && waterOK && pressureOK && tempOK && lightOK && nutrientOK;
+  let reason;
+  if(!solidOK)reason=b.solidMass<.13*EM?"Below the surface model’s mass range":"Deep envelope or pressure beyond the surface model";
+  else if(!seasonal)reason="Large orbital excursions; annual-mean climate unresolved";
+  else if(!waterOK)reason="Insufficient accessible condensed water";
+  else if(!pressureOK)reason="Pressure below the water triple point";
+  else if(!lightOK)reason=band?"Outside the conservative irradiation band":"Outside the bolometric screening band";
+  else if(!tempOK)reason="Temperature and pressure do not support persistent surface liquid water";
+  else if(!nutrientOK)reason="Water–rock nutrient exchange unresolved";
+  else reason=band?"Passes the modeled surface-water screen":"Passes a provisional bolometric screen";
+  return {...c,flux,peak,uv,eq,T,water,surface,bulkP,accessibleP,exposed,
+    eligible,reason,runaway,band,weight:eligible ? accessibleP/(accessibleP+3)*
+      (.38+.62*Math.exp(-(((T-299)/44)**2))) : 0};
+}
+function atom(dst,src,i,m) {
+  const a=Math.min(src[i],Math.max(0,m));
+  src[i]-=a; dst[i]+=a; return a;
+}
+function transferWater(dst,src,w) {
+  const q=Math.max(0,Math.min(w,src[I.H]/hWater,src[I.O]/oWater));
+  atom(dst,src,I.H,q*hWater); atom(dst,src,I.O,q*oWater);
+}
+function airEvolution(sim,b,dt,c) {
+  if(b.mass<.055*EM)return;
+  const {atm,env,solid}=b, escape=sim.lost.escape;
+  // Energy-limited escape for a light envelope. No bulk energy-limited
+  // stripping of heavy secondary atmospheres.
+  let energy=.12*PI*c.R**3*c.uv/(gSI*c.kg)*(dt*YR/MS);
+  if(b.envelopeMass>0 && env[I.H]+env[I.He]>.55*b.envelopeMass)
+    energy-=move(escape,env,energy,b.envelopeMass);
+  if(b.solidMass<.09*EM || sum(env)>.024*b.mass){recount(b);return;}
+
+  const age=Math.max(0,sim.t-b.born), heat=Math.exp(-age/2.1e9);
+  const active=frac(dt*heat*clamp(b.solidMass/EM,.15,3)**.4/5e8);
+  const carbon=Math.min(solid[I.C]*.00032*active,solid[I.O]/2.664);
+  atom(atm,solid,I.C,carbon); atom(atm,solid,I.O,2.664*carbon);
+  atom(atm,solid,I.N,solid[I.N]*.043*active);
+  const accessible=waterIce(b)*(c.runaway||c.T>430?.55:.12);
+  const target=c.runaway||c.T>430?accessible+c.vap:
+    Math.min(accessible+c.vap,.72*saturation(c.T)/c.bar);
+  const delta=(target-c.vap)*frac(dt/(c.runaway?1.8e5:9e4));
+  if(delta>0)transferWater(atm,solid,delta);
+  else transferWater(solid,atm,-delta);
+
+  const moist=c.runaway?.35:c.T>314?.035*smooth((c.T-314)/70):.000012;
+  const diffLimit=2.5e17*moist*c.area*1.6736e-27*(dt*YR/MS);
+  atom(escape,atm,I.H,Math.min(Math.max(0,energy),diffLimit));
+
+  // Liquid-water weathering returns a portion of C and O to the solid
+  // reservoir. The pressure scale is a model parameter, not a thermostat.
+  if(c.T>=273.16 && c.T<367 && c.surface>0 && c.pCO2>.00035 && !c.runaway){
+    const excess=(c.pCO2-.00035)/c.bar;
+    const removed=excess*frac(dt/1.9e7*(1+Math.sqrt(c.pCO2/.02)));
+    const cc=Math.min(removed*cCO2,atm[I.C],atm[I.O]/2.664);
+    atom(solid,atm,I.C,cc); atom(solid,atm,I.O,2.664*cc);
+  }
+  recount(b);
+}
+
+const LIFE=["No sampled biosphere","Microbial biosphere","Complex cells","Multicellular biosphere","Technological activity"];
+const HYPOTHESES={
+  earth:{name:"Earth-inspired hypothesis",rates:[1.2,.60,.55,.12,.04]},
+  rare:{name:"Rare-origin hypothesis",rates:[.028,.17,.26,.041,.075]},
+  custom:{name:"Custom hypothesis"}
+};
+function hypothesis(cfg) {
+  const h=HYPOTHESES[cfg.bio];
+  if(!h)return null;
+  const r=cfg.rates;
+  return {name:h.name,rates:h.rates||(Array.isArray(r)?r:[1.2,.6,.55,.12,.04])
+    .map(x=>clamp(Number.isFinite(x)?x:0,0,20))};
+}
+const STABLE=21e6, expDraw=r=>-Math.log(Math.max(1e-14,1-r()));
+function worldState(sim,b) {
+  if(b.world)return b.world;
+  const rng=seeded(sim.cfg.seed+"/"+b.id+"/biosphere");
+  return b.world={rng,phase:0,forward:expDraw(rng),loss:expDraw(rng),originHazard:0,
+    streak:0,bad:0,ever:0,established:false,airNoted:false,shock:0,c:null};
+}
+function advanceLife(sim,b,w,c,dt,readyTime) {
+  const h=sim.lifeHypothesis;
+  if(!h)return;
+  const r=h.rates, origin=r[0]*c.weight;
+  w.originHazard+=origin*readyTime/1e9;
+  const shock=w.shock;
+  w.shock*=Math.exp(-dt/2.3e7);
+  const reset=()=>{w.forward=expDraw(w.rng);w.loss=expDraw(w.rng);};
+  const severe=(c.runaway && c.T>384) || (c.water<1e-7*oceanEarth);
+  function segment(duration,ready){
+    let remaining=duration/1e9;
+    for(let transitions=0;remaining>1e-13 && transitions<12;transitions++){
+      const phase=w.phase;
+      const up=ready && phase<4?r[phase]*c.weight*(phase===0?1:.65+.35*c.weight):0;
+      const stress=c.eligible?0:severe?28:2.9;
+      const down=phase>0?r[4]*(1+.24*(phase-1))+stress+17*shock:0;
+      const forward=up>0?w.forward/up:Infinity, loss=down>0?w.loss/down:Infinity;
+      const interval=Math.min(remaining,forward,loss);
+      w.forward=Math.max(0,w.forward-up*interval);
+      w.loss=Math.max(0,w.loss-down*interval);
+      remaining-=interval;
+      if(forward>interval && loss>interval)break;
+      if(forward<=loss){
+        w.phase++;
+        if(w.phase===1)w.ever++;
+        sim.emit("life",`${b.name}: ${LIFE[w.phase]}`,
+          w.phase===1?"The selected abiogenesis process crossed its sampled threshold during sustained eligible conditions.":
+            "A transition occurred under the selected filter hypothesis; earlier forms of life can persist.",b.id);
+      }else{
+        const next=phase>1 && !severe && w.rng()<(c.eligible?.66:.34)?(phase===4?3:1):0;
+        w.phase=next;
+        sim.emit("life",`${b.name}: ${next?"biosphere contracts":"sampled biosphere is lost"}`,
+          `${shock>.22?"Recent impact stress contributed. ":!c.eligible?"Surface conditions no longer support the same habitat. ":"The hypothesis includes background loss. "}${LIFE[next]}.`,b.id);
+      }
+      reset();
+    }
+  }
+  // The stability window may start inside a canonical interval. Hazards
+  // compete over eligible time, rather than being rolled once per frame.
+  segment(dt-readyTime,false);
+  segment(readyTime,true);
+}
+function worldStep(sim,b,t0,t1) {
+  const w=worldState(sim,b), dt=t1-Math.max(t0,b.born);
+  const pre=climate(sim,b);
+  if(dt>0)airEvolution(sim,b,dt,pre);
+  const c=w.c=dt>0?climate(sim,b):pre;
+  const before=w.streak;
+  w.streak=c.eligible?w.streak+dt:0;
+  w.bad=c.eligible?0:w.bad+dt;
+  if(!w.airNoted && c.exposed && c.p>=.06){
+    w.airNoted=true;
+    sim.emit("climate",`${b.name} develops a resolvable atmosphere`,
+      `The modeled atmospheric column reached ${tiny(c.p)} bar equivalent.`,b.id,false);
+  }
+  if(w.streak>=STABLE && !w.established){
+    w.established=true;
+    sim.emit("climate",`${b.name} sustains suitable surface conditions`,
+      `${years(STABLE)} of modeled liquid-water eligibility. ${c.band?"In-range stellar spectrum.":"Provisional stellar/climate regime."}`,b.id);
+  }else if(w.established && w.bad>=12e6){
+    w.established=false;
+    sim.emit("climate",`${b.name} loses sustained surface suitability`,`${c.reason}.`,b.id);
+  }
+  const ready=c.eligible?Math.max(0,w.streak-STABLE)-Math.max(0,before-STABLE):0;
+  if(dt>0)advanceLife(sim,b,w,c,dt,clamp(ready,0,dt));
+}
+function impactStep(sim,keep,drop,speed) {
+  const w=worldState(sim,keep);
+  const shock=unit(7*drop.mass/keep.mass*Math.max(.2,speed-1));
+  take(sim.lost.escape,keep.atm,.67*shock);
+  take(sim.lost.escape,keep.env,.32*shock);
+  recount(keep);
+  w.shock=Math.max(w.shock,shock);
+  if(shock>.40 && keep.mass>.13*EM)
+    sim.emit("climate",`${keep.name} loses part of its atmosphere in an impact`,
+      "The lost material was transferred to the escape reservoir.",keep.id,false);
+}
+class Simulation extends Model {
+  constructor(cfg={}) {
+    super(cfg,{world:worldStep,impact:impactStep});
+    this.lifeHypothesis=hypothesis(this.cfg);
+  }
+  retire(b,state,...args) {
+    super.retire(b,state,...args);
+    if(b.world?.phase){
+      const text=state==="ejected"?"Its biosphere leaves the modeled stellar environment.":
+        state==="engulfed"?"The host world entered the stellar envelope.":
+        "The original host ceased to exist as an independent world.";
+      this.emit("life",`${b.name}: biosphere record closes`,text,b.id);
+    }
+  }
+}
+
+/* ---------- 3D WebGL canvas ---------- */
+const canvas=$("space"), app=$("app");
+const tag=node("div",null,"scene-label"); tag.hidden=true;
+const renderStatus=node("div"); renderStatus.id="renderStatus"; renderStatus.hidden=true;
+app.insertBefore(tag,canvas.nextSibling); app.insertBefore(renderStatus,tag.nextSibling);
+const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const length=a=>Math.hypot(...a);
+const norm=a=>{const d=length(a)||1;return a.map(x=>x/d);};
+const sub=(a,b)=>a.map((x,i)=>x-b[i]);
+const cam={target:[0,0,0],d:110,az:.69,el:.50,follow:null};
+const fov=.46;
+function basis(aspect,far) {
+  const offset=[Math.cos(cam.el)*Math.cos(cam.az),Math.cos(cam.el)*Math.sin(cam.az),Math.sin(cam.el)];
+  const eye=cam.target.map((q,i)=>q+cam.d*offset[i]);
+  const F=offset.map(x=>-x), U=norm(cross(F,[0,0,1])), V=cross(U,F);
+  const X=U.map(x=>x/(fov*aspect)), Y=V.map(x=>x/fov);
+  const near=Math.max(.000005,cam.d*.000075), a=(far+near)/(far-near), b=-2*far*near/(far-near);
+  const z=-dot(F,eye);
+  const mat=new Float32Array([
+    X[0],Y[0],a*F[0],F[0], X[1],Y[1],a*F[1],F[1],
+    X[2],Y[2],a*F[2],F[2], -dot(X,eye),-dot(Y,eye),a*z+b,z
+  ]);
+  return {eye,F,U,V,aspect,mat,near};
+}
+function project(v,B,w,h) {
+  const p=sub(v,B.eye), z=dot(B.F,p);
+  if(z<=B.near)return null;
+  return [w*(.5+dot(p,B.U)/(2*z*fov*B.aspect)),h*(.5-dot(p,B.V)/(2*z*fov)),z];
+}
+const pointVS=`
+layout(location=0) in vec3 p;layout(location=1) in vec4 c;layout(location=2) in float size;
+uniform mat4 vp;uniform float px,pointMax;out vec4 ink;
+void main(){gl_Position=vp*vec4(p,1.);ink=c;
+  gl_PointSize=clamp(size*px*clamp(pow(100./max(.15,gl_Position.w),.18),.57,2.1),1.,pointMax);}
+`;
+const pointFS=`
+in vec4 ink;out vec4 color;
+void main(){vec2 d=2.*gl_PointCoord-1.;float r=dot(d,d);
+  if(r>=1.)discard; color=vec4(ink.rgb,ink.a*exp(-3.2*r)*(1.-smoothstep(.5,1.,r)));}
+`;
+const lineVS=`
+layout(location=0) in vec3 p;layout(location=1) in vec4 c;
+uniform mat4 vp;out vec4 ink;void main(){gl_Position=vp*vec4(p,1.);ink=c;}
+`;
+const lineFS=`in vec4 ink;out vec4 color;void main(){color=ink;}`;
+const skyVS=`
+void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));
+gl_Position=vec4(2.*p-1.,.99,1.);}
+`;
+const skyFS=`
+uniform vec2 res;uniform vec3 fw,rt,up;out vec4 color;
+float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+vec3 stars(vec2 p,float cutoff){
+  vec2 i=floor(p),q=fract(p);float s=hash(i);
+  vec2 c=.19+.62*vec2(hash(i+7.3),hash(i+19.7));
+  float d=length(q-c),a=smoothstep(cutoff,1.,s);
+  return mix(vec3(.49,.68,1.),vec3(1.,.83,.60),hash(i+3.1))*a*
+    (.21*exp(-d*d*52.)+.83*exp(-d*d*620.));
+}
+void main(){
+  vec2 p=2.*gl_FragCoord.xy/res-1.;p.x*=res.x/res.y;
+  vec3 d=normalize(fw+.46*(p.x*rt+p.y*up));
+  vec2 sky=vec2(atan(d.y,d.x)/6.283185+.5,asin(d.z)/3.141593+.5);
+  float band=exp(-13.*abs(dot(d,normalize(vec3(.71,-.31,.62)))+.07*sin(sky.x*17.)));
+  vec3 base=vec3(.009,.014,.030)+band*vec3(.026,.033,.060)*(.64+.36*sin(39.*sky.x));
+  base+=.45*stars(sky*vec2(285.,155.),.86)+.60*stars(sky*vec2(108.,56.)+12.9,.95);
+  color=vec4(base,1.);
+}`;
+const sphereVS=`
+layout(location=0) in vec3 n;uniform mat4 vp;uniform vec3 center;
+uniform float radius;out vec3 normal;out vec3 world;
+void main(){normal=n;world=center+radius*n;gl_Position=vp*vec4(world,1.);}
+`;
+const sphereFS=`
+uniform vec3 tint,center,eye;uniform float style,seed,air;
+in vec3 normal,world;out vec4 color;
+float hash(vec3 q){return fract(sin(dot(q,vec3(12.79,57.13,91.37)))*43758.5453);}
+float noise3(vec3 x){
+  vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);
+  float a=mix(hash(i),hash(i+vec3(1,0,0)),f.x);
+  float b=mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x);
+  float c=mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x);
+  float d=mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x);
+  return mix(mix(a,b,f.y),mix(c,d,f.y),f.z);
+}
+void main(){
+  vec3 n=normalize(normal),v=normalize(eye-world);
+  float face=clamp(dot(n,v),0.,1.);
+  float grain=.63*noise3(n*6.+seed)+.37*noise3(n*23.+seed);
+  if(style>2.5){color=vec4(tint*(.75+.25*face)*(.86+.27*grain),1.);return;}
+  float light=max(dot(n,normalize(-center)),0.);
+  float rim=pow(1.-face,2.4)*air*(.18+.82*light);
+  float surface=style>1.5?.82+.15*sin(34.*n.z+5.*grain)+.13*grain
+    :style>.5?.78+.38*grain:.60+.56*grain;
+  color=vec4(tint*surface*(.115+.885*sqrt(light))+vec3(.39,.62,.88)*rim*.50,1.);
+}`;
+function shaderProgram(g,vs,fs,names) {
+  const compile=(type,src)=>{
+    const s=g.createShader(type);
+    g.shaderSource(s,"#version 300 es\nprecision highp float;\nprecision highp int;\n"+src);
+    g.compileShader(s);
+    if(!g.getShaderParameter(s,g.COMPILE_STATUS))throw new Error(g.getShaderInfoLog(s));
+    return s;
+  };
+  const p=g.createProgram(), v=compile(g.VERTEX_SHADER,vs), f=compile(g.FRAGMENT_SHADER,fs);
+  g.attachShader(p,v);g.attachShader(p,f);g.linkProgram(p);
+  g.deleteShader(v);g.deleteShader(f);
+  if(!g.getProgramParameter(p,g.LINK_STATUS))throw new Error(g.getProgramInfoLog(p));
+  return {p,u:Object.fromEntries(names.split(" ").map(k=>[k,g.getUniformLocation(p,k)]))};
+}
+function layout(g,sizes) {
+  const vao=g.createVertexArray(),vb=g.createBuffer();
+  const stride=sizes.reduce((a,b)=>a+b,0);
+  g.bindVertexArray(vao);g.bindBuffer(g.ARRAY_BUFFER,vb);
+  let start=0;
+  sizes.forEach((n,i)=>{
+    g.enableVertexAttribArray(i);
+    g.vertexAttribPointer(i,n,g.FLOAT,false,stride*4,start*4);start+=n;
+  });
+  return {vao,vb,stride};
+}
+function starTint(T) {
+  if(T<5800){const x=unit((T-2350)/3450);return [1,mix(.39,.91,x),mix(.16,.78,x)];}
+  const x=unit((T-5800)/7000);
+  return [mix(1,.64,x),mix(.91,.79,x),mix(.78,1,x)];
+}
+function bodyTint(b) {
+  const gas=b.envelopeMass/Math.max(b.mass,1e-30);
+  if(gas>.035)return {rgb:gas>.42?[.86,.66,.46]:[.40,.72,.82],style:2};
+  if(b.iceMass>.25*b.solidMass)return {rgb:[.68,.84,.92],style:1};
+  const iron=unit(3*b.solid[I.Fe]/Math.max(b.solidMass,1e-30));
+  return {rgb:[mix(.58,.84,iron),mix(.66,.50,iron),mix(.67,.38,iron)],style:0};
+}
+const perZone=460, zonesInView=35;
+class Scene {
+  constructor() {
+    const g=canvas.getContext("webgl2",{alpha:false,antialias:true,depth:true});
+    if(!g)throw new Error("WebGL2 is not available");
+    this.g=g;
+    this.sky=shaderProgram(g,skyVS,skyFS,"res fw rt up");
+    this.sphere=shaderProgram(g,sphereVS,sphereFS,"vp center radius eye tint style seed air");
+    this.lines=shaderProgram(g,lineVS,lineFS,"vp");
+    this.points=shaderProgram(g,pointVS,pointFS,"vp px pointMax");
+    this.skyVAO=g.createVertexArray();
+    this.lineBuf=layout(g,[3,4]);this.pointBuf=layout(g,[3,4,1]);this.mesh=layout(g,[3]);
+    const v=[],ix=[],nLat=18,nLon=30;
+    for(let i=0;i<=nLat;i++)for(let j=0;j<=nLon;j++){
+      const t=PI*i/nLat,p=TAU*j/nLon;
+      v.push(Math.sin(t)*Math.cos(p),Math.sin(t)*Math.sin(p),Math.cos(t));
+    }
+    for(let i=0;i<nLat;i++)for(let j=0;j<nLon;j++){
+      const a=i*(nLon+1)+j,b=a+nLon+1;
+      ix.push(a,b,a+1,a+1,b,b+1);
+    }
+    g.bufferData(g.ARRAY_BUFFER,new Float32Array(v),g.STATIC_DRAW);
+    const ib=g.createBuffer();
+    g.bindBuffer(g.ELEMENT_ARRAY_BUFFER,ib);g.bufferData(g.ELEMENT_ARRAY_BUFFER,new Uint16Array(ix),g.STATIC_DRAW);
+    this.mesh.n=ix.length;
+    this.lineData=new Float32Array(67000);this.pointData=new Float32Array(8*21800);
+    this.maxPoint=g.getParameter(g.ALIASED_POINT_SIZE_RANGE)[1];
+    this.reset("origins");
+  }
+  reset(seed) {
+    const r=seeded(seed+"/visual-only");
+    this.tracers=new Float32Array(zonesInView*perZone*5);
+    for(let i=0;i<this.tracers.length;i+=5){
+      this.tracers[i]=r();this.tracers[i+1]=TAU*r();
+      this.tracers[i+2]=clamp(Math.sqrt(-2*Math.log(Math.max(1e-9,1-r())))*Math.cos(TAU*r()),-3,3);
+      this.tracers[i+3]=r();this.tracers[i+4]=r();
+    }
+    this.shells=Array.from({length:2200},()=>{
+      const z=2*r()-1,a=TAU*r(),p=Math.sqrt(1-z*z);
+      return [p*Math.cos(a),p*Math.sin(a),z,r(),r()];
+    });
+    this.orbitPreview=new Map();this.spin=0;
+  }
+  line(a,b,c) {
+    if(this.li+14>this.lineData.length)return;
+    this.lineData.set(a,this.li);this.lineData.set(c,this.li+3);
+    this.lineData.set(b,this.li+7);this.lineData.set(c,this.li+10);this.li+=14;
+  }
+  point(x,y,z,r,g,b,a,s) {
+    const d=this.pointData,i=this.pi;
+    if(i+8>d.length || !(a>0))return;
+    d[i]=x;d[i+1]=y;d[i+2]=z;d[i+3]=r;d[i+4]=g;d[i+5]=b;d[i+6]=a;d[i+7]=s;this.pi+=8;
+  }
+  circle(radius,tilt,color,n=72) {
+    if(!(radius>0))return;
+    let prev=[radius,0,0];
+    for(let j=1;j<=n;j++){
+      const t=TAU*j/n,s=radius*Math.sin(t);
+      const q=[radius*Math.cos(t),s*Math.cos(tilt),s*Math.sin(tilt)];
+      this.line(prev,q,color);prev=q;
+    }
+  }
+  dust(sim,quality) {
+    const m=Math.max(.04,sim.star.mass), tr=this.tracers;
+    const limit=quality==="low"?104:quality==="high"?perZone:258;
+    for(let j=0;j<sim.zones.length;j++){
+      const z=sim.zones[j], fine=z.dm+.82*z.pm, gas=.009*z.gm, belt=.060*z.sm;
+      const total=fine+gas+belt;
+      if(total<6e-12)continue;
+      const fullness=unit((total/(.63*EM))**.44);
+      const n=Math.min(limit,Math.floor(limit*fullness)+1);
+      const hot=unit((z.temp-95)/460), mid=z.r*z.h;
+      const spin=this.spin*clamp(Math.sqrt(m/z.r**3),.018,7);
+      for(let k=0;k<n;k++){
+        const i=(j*perZone+k)*5, r=Math.sqrt(mix(z.inner*z.inner,z.outer*z.outer,tr[i]));
+        const th=tr[i+1]+spin+.17*tr[i+2]*Math.sin(j*.61+spin*.27);
+        const cloud=tr[i+3]<gas/total, rubble=tr[i+3]>(fine+gas)/total;
+        const height=cloud?mid:rubble?.28*mid:mid*clamp(Math.sqrt(sim.cfg.alpha/(sim.cfg.alpha+z.st)),.17,.89);
+        const shade=.55+.45*tr[i+4], ripple=.77+.23*Math.cos(4*th+3*Math.log(r));
+        const alpha=(cloud?.084:rubble?.062:.22)*shade*ripple*mix(.43,1,fullness);
+        this.point(r*Math.cos(th),r*Math.sin(th),tr[i+2]*height,
+          mix(cloud?.30:.55,.96,hot),mix(.63,.56,hot),mix(.85,.27,hot),alpha,
+          (cloud?12:rubble?4:6.4)*shade);
+      }
+    }
+    if(sim.core.mass>0){
+      const f=sim.core.mass/sum(sim.initial), p=1-f, size=mix(99,18,p);
+      const ang=this.spin*.37+.85*p, a=Math.cos(ang),b=Math.sin(ang);
+      const count=quality==="low"?480:1100;
+      for(let i=0;i<count;i++){
+        const [x,y,z,r,q]=this.shells[i], d=size*r**.76;
+        this.point((x*a-y*b)*d,(x*b+y*a)*d,z*d*mix(.78,.34,p),
+          .50,.55,.78,(.045+.14*q)*f,5+q*11);
+      }
+    }
+    const s=sim.star, age=sim.t-sim.track.wd;
+    if(s.stage>=7 && (age<45000) && s.wind>.02){
+      const out=s.stage===9?Math.exp(-Math.max(0,age)/10400):clamp(s.windRate*8e5,.02,.68);
+      const shellSize=s.stage===9?mix(100,228,unit(age/45000)):s.stage===8?100:59;
+      const count=quality==="low"?510:quality==="high"?2100:1350;
+      for(let i=0;i<count;i++){
+        const [x,y,z,r,q]=this.shells[i], d=shellSize*(.32+.70*r);
+        this.point(x*d,y*d,z*d,.36+.22*q,.61+.20*r,.75+.18*q,out*(.027+.09*q),5+q*12);
+      }
+    }
+  }
+  draw(sim,delta,moving,selected) {
+    const g=this.g, rect=canvas.getBoundingClientRect(),w=Math.max(1,rect.width),h=Math.max(1,rect.height);
+    const quality=$("quality").value, px=Math.min(devicePixelRatio||1,quality==="low"?1.15:1.75);
+    const W=Math.max(1,Math.round(w*px)),H=Math.max(1,Math.round(h*px));
+    if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
+    g.viewport(0,0,W,H);
+    const preview=moving && $("phasePreview").checked && !reduced.matches;
+    const bodies=[], pos=new Map();
+    if(preview)this.spin=(this.spin+delta*.62)%1e6;
+    for(const b of sim.bodies){
+      let phase=meanAt(b,sim.t);
+      if(preview)phase=(this.orbitPreview.get(b.id)??phase)+delta*clamp(1.52*Math.sqrt(b.central/b.a**3),.065,5.5);
+      this.orbitPreview.set(b.id,phase%TAU);
+      const p=orbitPoint(b,phase);pos.set(b.id,p);
+      bodies.push({id:b.id,p,r:b.radiusEarth*RE,...bodyTint(b),seed:b.born*.000031%101,
+        air:unit(Math.log1p((b.world?.c?.p||0)*1.3)/3)});
+    }
+    const s=sim.star, starColor=starTint(s.teff||5772);
+    if(s.radius>0)bodies.unshift({id:"star",p:[0,0,0],r:s.radius*RS,rgb:starColor,style:3,seed:2.51,air:0});
+    if(cam.follow && pos.has(cam.follow))cam.target=Array.from(pos.get(cam.follow));
+    else if(cam.follow){cam.follow=null;}
+    const sr=s.radius*RS;
+    if(length(cam.target)<sr*.95 && cam.d<1.25*sr)cam.d=1.25*sr;
+    const B=this.B=basis(w/h,Math.max(1600,cam.d*6+length(cam.target)*1.35));
+    this.rect={w,h};this.solids=bodies;
+    for(const q of bodies){
+      const z=dot(sub(q.p,B.eye),B.F);
+      q.drawRadius=Math.max(q.r,z*2*fov/h*(q.style===3?6.5:3.2));
+    }
+
+    g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
+    g.disable(g.DEPTH_TEST);g.disable(g.BLEND);g.bindVertexArray(this.skyVAO);
+    g.useProgram(this.sky.p);
+    let u=this.sky.u;
+    g.uniform2f(u.res,W,H);g.uniform3fv(u.fw,B.F);g.uniform3fv(u.rt,B.U);g.uniform3fv(u.up,B.V);
+    g.drawArrays(g.TRIANGLES,0,3);
+
+    g.enable(g.DEPTH_TEST);g.depthMask(true);g.useProgram(this.sphere.p);g.bindVertexArray(this.mesh.vao);
+    u=this.sphere.u;g.uniformMatrix4fv(u.vp,false,B.mat);g.uniform3fv(u.eye,B.eye);
+    for(const q of bodies){
+      g.uniform3fv(u.center,q.p);g.uniform1f(u.radius,q.drawRadius);g.uniform3fv(u.tint,q.rgb);
+      g.uniform1f(u.style,q.style);g.uniform1f(u.seed,q.seed);g.uniform1f(u.air,q.air);
+      g.drawElements(g.TRIANGLES,this.mesh.n,g.UNSIGNED_SHORT,0);
+    }
+
+    this.li=0;this.pi=0;
+    if($("showOrbits").checked){
+      const p0=new Float64Array(3),p1=new Float64Array(3);
+      for(const b of sim.bodies){
+        const color=b.id===selected?[.39,1,.88,.75]:[.51,.69,.93,.24];
+        ellipsePoint(b,0,p0);
+        for(let k=1;k<=72;k++){ellipsePoint(b,k*TAU/72,p1);this.line(p0,p1,color);p0.set(p1);}
+      }
+    }
+    const band = $("showHZ").checked ? hzRings(s) : null;
+    if (band) {
+      const rgb = band.provisional ? [1, .72, .38] : [.38, .91, .73];
+      this.circle(band.inner, 0, [...rgb, .95], 96);
+      this.circle(band.outer, 0, [...rgb, .82], 96);
+    }
+    const sel=sim.get(selected);
+    if(sel?.kind==="zone"){
+      this.circle(sel.inner,0,[1,.76,.45,.52]);this.circle(sel.outer,0,[1,.76,.45,.52]);
+    }
+    if($("showDust").checked)this.dust(sim,quality);
+    if(s.radius>0 && bodies[0]?.id==="star"){
+      const p=B.eye.map(x=>x/Math.max(1e-20,length(B.eye))*bodies[0].drawRadius*1.08);
+      const brightness=clamp(.12+.066*Math.log1p(s.lum),.13,.62);
+      this.point(...p,...starColor,brightness*.73,quality==="low"?74:119);
+      this.point(...p,...starColor,brightness,36);
+    }
+
+    g.enable(g.BLEND);g.depthMask(false);
+    const upload=(prog,buf,data,count,mode)=>{
+      if(!count)return;
+      g.useProgram(prog.p);g.bindVertexArray(buf.vao);g.bindBuffer(g.ARRAY_BUFFER,buf.vb);
+      g.bufferData(g.ARRAY_BUFFER,data.subarray(0,count),g.DYNAMIC_DRAW);
+      g.uniformMatrix4fv(prog.u.vp,false,B.mat);
+      if(prog===this.points){g.uniform1f(prog.u.px,px);g.uniform1f(prog.u.pointMax,this.maxPoint);}
+      g.drawArrays(mode,0,count/buf.stride);
+    };
+    g.blendFunc(g.SRC_ALPHA,g.ONE_MINUS_SRC_ALPHA);
+    upload(this.lines,this.lineBuf,this.lineData,this.li,g.LINES);
+    g.blendFunc(g.SRC_ALPHA,g.ONE);
+    upload(this.points,this.pointBuf,this.pointData,this.pi,g.POINTS);
+    g.depthMask(true);g.disable(g.BLEND);
+
+    const icon=bodies.find(x=>x.id===selected);
+    const at=icon?project(icon.p,B,w,h):null;
+    const show=!!at && at[0]>0 && at[0]<w-80 && at[1]>23 && at[1]<h-36;
+    tag.hidden=!show;
+    if(show){
+      tag.style.left=`${at[0]+Math.min(24,icon.drawRadius*h/(2*fov*at[2]))}px`;
+      tag.style.top=`${at[1]}px`;tag.textContent=sel.name;
+    }
+  }
+  pick(sim,x,y) {
+    if(!this.B)return null;
+    const {w,h}=this.rect,B=this.B;
+    const dx=(2*x/w-1)*B.aspect*fov,dy=(1-2*y/h)*fov;
+    const dir=norm(B.F.map((f,i)=>f+dx*B.U[i]+dy*B.V[i]));
+    let best=null, front=Infinity;
+    for(const q of this.solids){
+      const v=sub(q.p,B.eye), along=dot(v,dir), d2=Math.max(0,dot(v,v)-along*along);
+      const p=project(q.p,B,w,h);
+      if(!p||along<=0)continue;
+      const r=Math.max(q.drawRadius,7*2*fov*p[2]/h);
+      if(d2<=r*r && along-Math.sqrt(r*r-d2)<front){
+        front=along-Math.sqrt(r*r-d2);best=q.id;
+      }
+    }
+    if(best)return best;
+    if(Math.abs(dir[2])>.0001){
+      const t=-B.eye[2]/dir[2];
+      if(t>0){
+        const r=Math.hypot(B.eye[0]+t*dir[0],B.eye[1]+t*dir[1]),z=sim.zoneAt(r);
+        if(z && z.gm+z.dm+z.pm+z.sm>2e-11 && $("showDust").checked)return z.id;
+        if(sim.core.mass>0 && r<83)return "core";
+        if(sim.star.stage>=7 && sim.nebula.mass>.02 && r<165 && sim.t-sim.track.wd<45000)return "nebula";
+      }
+    }
+    return null;
+  }
+}
+let scene=null;
+function setupScene() {
+  try{
+    scene=new Scene();
+    if(sim)scene.reset(sim.cfg.seed);
+    renderStatus.hidden=true;
+  }catch(e){
+    console.error(e);scene=null;
+    renderStatus.textContent="The WebGL2 view could not start. Time controls, object inspection and diagnostics still work. Check browser graphics acceleration.";
+    renderStatus.hidden=false;
+  }
+}
+canvas.addEventListener("webglcontextlost",e=>{
+  e.preventDefault();scene=null;tag.hidden=true;
+  renderStatus.textContent="Graphics context lost; the physical simulation is still available.";
+  renderStatus.hidden=false;
+});
+canvas.addEventListener("webglcontextrestored",setupScene);
+
+function resetCamera() { Object.assign(cam,{target:[0,0,0],d:110,az:.69,el:.50,follow:null}); }
+function zoom(f) {cam.d=clamp(cam.d*f,.012,2500);}
+function rotate(x,y){cam.az=(cam.az-x*.007)%TAU;cam.el=clamp(cam.el+y*.007,-1.48,1.48);}
+function pan(x,y) {
+  const B=basis(1,3000), scale=2*cam.d*fov/Math.max(100,canvas.clientHeight);
+  cam.follow=null;
+  cam.target=cam.target.map((p,i)=>p+scale*(-x*B.U[i]+y*B.V[i]));
+}
+const fingers=new Map();
+let pinchUsed=false;
+function pair() {
+  const [a,b]=fingers.values();
+  return [Math.hypot(a.x-b.x,a.y-b.y),(a.x+b.x)/2,(a.y+b.y)/2];
+}
+canvas.addEventListener("pointerdown",e=>{
+  if(!sim || e.button>2)return;
+  if(!fingers.size)pinchUsed=false;
+  canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId,{x:e.clientX,y:e.clientY,x0:e.clientX,y0:e.clientY,button:e.button,drag:false});
+  if(fingers.size>1)pinchUsed=true;
+});
+canvas.addEventListener("pointermove",e=>{
+  const p=fingers.get(e.pointerId);
+  if(!p)return;
+  const x=e.clientX,y=e.clientY,dx=x-p.x,dy=y-p.y;
+  const before=fingers.size===2?pair():null;
+  p.x=x;p.y=y;
+  p.drag=p.drag||Math.hypot(x-p.x0,y-p.y0)>5;
+  if(before){
+    const after=pair();zoom(Math.max(1,before[0])/Math.max(1,after[0]));
+    pan(after[1]-before[1],after[2]-before[2]);
+  }else if(fingers.size===1 && p.drag){
+    if(e.shiftKey||p.button!==0)pan(dx,dy);else rotate(dx,dy);
+  }
+});
+canvas.addEventListener("pointerup",e=>{
+  const p=fingers.get(e.pointerId);fingers.delete(e.pointerId);
+  if(p && !p.drag && !pinchUsed && p.button===0 && scene && sim){
+    const r=canvas.getBoundingClientRect(), id=scene.pick(sim,e.clientX-r.left,e.clientY-r.top);
+    if(id)select(id,true);
+  }
+});
+for(const type of ["pointercancel","lostpointercapture"])
+  canvas.addEventListener(type,e=>fingers.delete(e.pointerId));
+canvas.addEventListener("contextmenu",e=>e.preventDefault());
+canvas.addEventListener("wheel",e=>{
+  if(!sim)return;
+  e.preventDefault();zoom(Math.exp(clamp(e.deltaY*(e.deltaMode===1?16:1)*.0013,-.85,.85)));
+},{passive:false});
+canvas.addEventListener("keydown",e=>{
+  const d={ArrowLeft:[20,0],ArrowRight:[-20,0],ArrowUp:[0,-20],ArrowDown:[0,20]}[e.key];
+  if(d){e.preventDefault();if(e.shiftKey)pan(...d);else rotate(...d);}
+  else if(e.key==="+"||e.key==="="){e.preventDefault();zoom(.82);}
+  else if(e.key==="-"){e.preventDefault();zoom(1.22);}
+  else if(e.key.toLowerCase()==="f"){e.preventDefault();focusObject();}
+  else if(e.code==="Space"){e.preventDefault();toggle();}
+});
+
+/* ---------- Sandbox, inspectors, journal, and time controls ---------- */
+const fields={mass:"cfgMass",feh:"cfgFeh",disk:"cfgDisk",size:"cfgSize",alpha:"cfgAlpha",
+  uv:"cfgUV",density:"cfgDensity",cool:"cfgCool",seed:"cfgSeed"};
+const rateIDs=["rateAbiogenesis","rateCells","rateMulti","rateTech","rateLoss"];
+let sim=null,playing=false,skip=null,goal=0,selected="core",drawer=null;
+let resumePlaying=false,uiDirty=true,lastUI=0,seen=0,noticeUntil=0;
+let listKey="",inspectID=null,iv=null,logKey="",journalLimit=100;
+const drawers={time:$("drawerTime"),objects:$("drawerObjects"),journal:$("drawerJournal"),model:$("drawerModel")};
+const triggers=Array.from(document.querySelectorAll("[data-drawer]"));
+const older=button("Show older events",()=>{journalLimit+=100;logKey="";renderJournal();});
+$("journalList").after(older);older.hidden=true;
+function setDrawer(name,focus=true) {
+  if(drawer && drawer!==name && drawers[drawer].contains(document.activeElement)){
+    const old=triggers.find(b=>b.dataset.drawer===drawer);
+    if(old)old.focus({preventScroll:true});
+  }
+  drawer=name;
+  for(const [key,box] of Object.entries(drawers)){
+    const show=key===name;
+    box.dataset.open=String(show); box.inert=!show; box.setAttribute("aria-hidden",String(!show));
+  }
+  for(const b of triggers)b.setAttribute("aria-expanded",String(b.dataset.drawer===name));
+  if(name && focus)drawers[name].querySelector("button").focus({preventScroll:true});
+  refresh(true);
+}
+for(const b of triggers)b.addEventListener("click",()=>setDrawer(drawer===b.dataset.drawer?null:b.dataset.drawer));
+for(const b of document.querySelectorAll("[data-close]"))b.addEventListener("click",()=>setDrawer(null));
+document.addEventListener("keydown",e=>{
+  if(e.key!=="Escape")return;
+  if(!$("launch").hidden && sim){dismissSetup();return;}
+  if(skip){finishSkip("Skip stopped");return;}
+  if(drawer)setDrawer(null);
+});
+function setPreset(key) {
+  const p=PRESETS[key];
+  if(!p)return;
+  for(const [k,id] of Object.entries(fields))$(id).value=k==="disk"?100*p[k]:p[k];
+}
+$("preset").addEventListener("change",()=>setPreset($("preset").value));
+for(const id of Object.values(fields))$(id).addEventListener("input",()=>{$("preset").value="custom";});
+$("cfgBio").addEventListener("change",()=>{
+  $("bioDetails").open=$("cfgBio").value==="custom";
+});
+function formConfig() {
+  const o={bio:$("cfgBio").value,rates:rateIDs.map(id=>$(id).valueAsNumber)};
+  for(const [k,id] of Object.entries(fields))o[k]=k==="seed"?$(id).value:Number($(id).value)/(k==="disk"?100:1);
+  return o;
+}
+function dismissSetup() {
+  if(!sim)return;
+  $("launch").hidden=true;app.inert=false;playing=resumePlaying&&sim.t<sim.end;goal=sim.t;
+  refresh(true);canvas.focus({preventScroll:true});
+}
+$("newRun").addEventListener("click",()=>{
+  resumePlaying=playing;
+  playing=false;skip=null;syncTransport();setDrawer(null,false);
+  $("launch").hidden=false;app.inert=true;$("resumeBtn").hidden=false;
+  $("launchStatus").textContent="Start a new seed, or return to the current system.";
+  $("preset").focus();
+});
+$("resumeBtn").addEventListener("click",dismissSetup);
+$("setupForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  try{sim=new Simulation(formConfig());}
+  catch(err){console.error(err);$("launchStatus").textContent="The model could not initialize. Check the numeric inputs.";return;}
+  selected="core";playing=true;resumePlaying=true;skip=null;goal=0;seen=sim.events.length;noticeUntil=0;
+  $("notice").hidden=true;$("timeStatus").textContent="";
+  $("jumpAge").value=3;$("jumpUnit").value="1000000";
+  listKey="";inspectID=null;iv=null;logKey="";journalLimit=100;
+  setDrawer(null,false);resetCamera();if(scene)scene.reset(sim.cfg.seed);
+  dismissSetup();
+});
+function select(id,reveal=false) {
+  if(!sim?.get(id))return;
+  selected=id;uiDirty=true;
+  if(reveal && drawer!=="objects")setDrawer("objects",false);
+  else refresh(true);
+}
+function focusObject() {
+  if(!sim)return;
+  const o=sim.get(selected);
+  if(!o)return;
+  cam.target=[0,0,0];cam.follow=null;
+  if(o.kind==="body" && o.state==="bound"){
+    const p=scene?.solids?.find(q=>q.id===o.id)?.p??C.position(o,sim.t);
+    cam.target=Array.from(p);cam.follow=o.id;cam.d=clamp(.28*o.a,.045,55);
+  }else if(o.kind==="zone")cam.d=clamp(2.9*o.r,.16,490);
+  else if(o.kind==="star")cam.d=Math.max(.40,5*o.radius*RS);
+  else resetCamera();
+}
+$("homeView").addEventListener("click",resetCamera);
+
+function toggle(){
+  if(!sim||sim.t>=sim.end||skip)return;
+  playing=!playing;goal=sim.t;syncTransport();
+}
+function syncTransport(){
+  const done=!!sim&&sim.t>=sim.end;
+  $("toggleRun").textContent=done?"Complete":playing?"Pause":"Play";
+  $("toggleRun").disabled=!sim||done||!!skip;
+  $("stepBtn").disabled=!sim||done||!!skip;
+  $("cancelSkip").hidden=!skip;
+}
+$("toggleRun").addEventListener("click",toggle);
+$("stepBtn").addEventListener("click",()=>{
+  if(!sim||skip)return;
+  playing=false;sim.step();goal=sim.t;refresh(true);
+});
+function startSkip(kind,at) {
+  if(!sim || !Number.isFinite(at))return;
+  const target=Math.min(sim.end,at);
+  if(target<=sim.t){
+    $("timeStatus").textContent=sim.t>=sim.end?"Already at the cooling endpoint.":
+      "Choose a later age. To explore an earlier state, rerun the same seed in Sandbox.";
+    return;
+  }
+  playing=false;skip={kind,target};goal=sim.t;
+  $("timeStatus").textContent=kind==="event"?"Advancing until a major event occurs…":`Advancing toward ${years(target)}…`;
+  syncTransport();
+}
+function finishSkip(text) {
+  skip=null;goal=sim.t;playing=false;
+  $("timeStatus").textContent=`${text} · ${years(sim.t)}.`;
+  refresh(true);
+}
+$("cancelSkip").addEventListener("click",()=>finishSkip("Skip stopped"));
+$("jumpBtn").addEventListener("click",()=>{
+  const k=$("jumpAge").valueAsNumber;
+  if(!(k>=0)){$("timeStatus").textContent="Enter a valid nonnegative age.";return;}
+  startSkip("age",k*Number($("jumpUnit").value));
+});
+$("nextEvent").addEventListener("click",()=>{if(sim)startSkip("event",sim.end);});
+$("toEnd").addEventListener("click",()=>{if(sim)startSkip("age",sim.end);});
+function autoRate(s) {
+  const stage=s.star.stage,tr=s.track;
+  if(stage<=1)return Math.max(16500,s.infall/10);
+  if(stage===2 && s.disk.dispersal===null && s.t<13e6)return 190000;
+  return [1,1,2.2e6,tr.msLife/54,(tr.rgb-tr.tams)/9,(tr.he-tr.rgb)/13,
+    (tr.agb-tr.he)/9,(tr.post-tr.agb)/10,(tr.wd-tr.post)/9,(tr.end-tr.wd)/13][stage];
+}
+function skipFrame(){
+  const stop=performance.now()+8;
+  for(let i=0;skip && i<420 && (i===0||performance.now()<stop);i++){
+    const from=sim.events.length, kind=skip.kind, target=skip.target;
+    const progressed=sim.step();
+    if(kind==="event"){
+      const hit=sim.events.slice(from).find(e=>e.important);
+      if(hit){finishSkip(hit.title);break;}
+    }
+    if(!progressed||sim.t>=target){
+      finishSkip(kind==="event"?"No further major event":target===sim.end?"Cooling endpoint reached":"Target reached");
+      break;
+    }
+  }
+}
+
+function renderJournal() {
+  if(!sim)return;
+  const filter=$("journalFilter").value;
+  const key=`${sim.events.length}:${filter}:${journalLimit}`;
+  if(key===logKey)return;
+  logKey=key;
+  const matches=sim.events.filter(e=>filter==="all"||filter==="major"&&e.important||e.category===filter);
+  const f=document.createDocumentFragment();
+  for(const e of matches.slice(-journalLimit).reverse()){
+    const li=node("li",null,"journal-entry");
+    li.append(node("time",`${years(e.t)} · ${e.category}`),node("h3",e.title));
+    if(e.detail)li.append(node("p",e.detail,"muted"));
+    if(e.id && sim.get(e.id))li.append(button(`Inspect ${sim.get(e.id).name}`,()=>select(e.id,true)));
+    f.append(li);
+  }
+  if(!matches.length)f.append(node("li","No events match this filter.","muted"));
+  $("journalList").replaceChildren(f);older.hidden=matches.length<=journalLimit;
+}
+$("journalFilter").addEventListener("change",()=>{journalLimit=100;renderJournal();});
+
+function renderList() {
+  const main=[sim.core,sim.star,sim.disk,...(sim.nebula.mass>0?[sim.nebula]:[]),...sim.bodies];
+  const archives=sim.archive;
+  const key=main.map(o=>o.id+"/"+(o.type||"")).join(",")+"|"+archives.length+"|"+selected;
+  const box=$("objectList");
+  if(key===listKey)return;
+  listKey=key;
+  const y=box.scrollTop, previous=Object.fromEntries(Array.from(box.querySelectorAll("details")).map(e=>[e.dataset.key,e.open]));
+  const focused=box.contains(document.activeElement)?document.activeElement.dataset.id:null;
+  const make=o=>{
+    const b=button(o.kind==="body"?`${o.name} · ${o.state==="bound"?o.type:o.state}`:o.name,()=>select(o.id));
+    b.dataset.id=o.id;b.setAttribute("aria-current",String(o.id===selected));return b;
+  };
+  const group=(key,label,items)=>{
+    const d=node("details"),itemsBox=node("div",null,"stack");
+    d.dataset.key=key;
+    d.open=!!previous[key]||items.some(o=>o.id===selected);
+    d.append(node("summary",`${label} (${items.length})`),itemsBox);
+    items.forEach(o=>itemsBox.append(make(o)));return d;
+  };
+  box.replaceChildren(...main.map(make),group("rings","Disk annuli",sim.zones));
+  if(archives.length)box.append(group("archive","Archived bodies",archives));
+  box.scrollTop=y;
+  if(focused)Array.from(box.querySelectorAll("button")).find(b=>b.dataset.id===focused)?.focus({preventScroll:true});
+}
+function facts(pairs) {
+  const dl=node("dl",null,"kv");
+  for(const [k,v] of pairs)dl.append(node("dt",k),node("dd",v));
+  return dl;
+}
+function panel(title,pairs,description) {
+  const p=node("section",null,"panel");
+  p.append(node("h3",title),facts(pairs));
+  if(description)p.append(node("p",description,"muted"));
+  return p;
+}
+function phaseOptions(o) {
+  const out=[["total","Bulk inventory"]];
+  if(o.kind==="star")out.push(["stock","Envelope"],["ash","Processed core"]);
+  if(o.kind==="zone"||o.kind==="disk")out.push(["gas","Gas"],["dust","Fine dust"],["peb","Pebbles"],["swarm","Planetesimal reservoirs"]);
+  if(o.kind==="body")out.push(["solid","Condensed interior and surface"],["env","Primordial envelope"],["atm","Secondary atmosphere"]);
+  return out;
+}
+function buildInspector(o) {
+  const box=$("inspect"), bar=node("div",null,"row"), title=node("h2",o.name), details=node("details",null,"group");
+  const data=node("div"), resume=node("p",null,"muted"), table=node("table",null,"elements"), phase=node("select");
+  const center=button("Center view",focusObject);
+  if(o.kind!=="body"||o.state==="bound")bar.append(center);
+  phase.setAttribute("aria-label","Composition reservoir");
+  for(const [k,label] of phaseOptions(o)){const p=node("option",label);p.value=k;phase.append(p);}
+  const head=node("thead"), row=node("tr");
+  for(const label of ["Z","Element","Mass fraction"])row.append(node("th",label));
+  head.append(row);table.append(head);
+  const body=node("tbody"), cells=[];
+  for(const e of ELEMENTS){
+    const r=node("tr"), cell=node("td");
+    r.append(node("td",e.z),node("td",`${e.symbol} · ${e.name}`),cell);
+    cells.push(cell);body.append(r);
+  }
+  table.append(body);
+  details.append(node("summary","Elemental inventory · all 118 elements"),phase,resume,table);
+  box.replaceChildren(title,bar,data,details);
+  iv={data,details,phase,resume,cells,center};
+  inspectID=o.id;
+  const update=()=>{const object=sim?.get(inspectID);if(object)composition(object);};
+  details.addEventListener("toggle",update);phase.addEventListener("change",update);
+}
+function composition(o) {
+  if(!iv?.details.open)return;
+  const k=iv.phase.value;
+  let a;
+  if(k==="total")a=sim.inventory(o);
+  else if(o.kind==="disk"){a=vec();for(const z of sim.zones)plus(a,z[k]);}
+  else a=(o.snapshot||o)[k]||vec();
+  const m=sum(a);
+  iv.resume.textContent=`Reservoir mass: ${o.kind==="body"?massEarth(m):massSolar(m)}. Nonzero entries are model estimates.`;
+  for(const e of ELEMENTS){
+    const q=a[e.i],p=m>0?100*q/m:0;
+    iv.cells[e.i].textContent=!e.modeled?"Not tracked":p===0?"None in model":
+      p<.001?`${p.toExponential(2)}%`:`${p.toFixed(p>1?3:5)}%`;
+  }
+}
+function bodyPanels(b) {
+  const w=b.world,c=w?.c,a=b.a;
+  const list=[panel(b.type,[
+    ["Status",b.state==="bound"?"Bound":`${b.state} at ${years(b.removedAt)}`],
+    ["Mass",massEarth(b.mass)],["Radius",`${tiny(b.radiusEarth)} R⊕`],
+    ["Semimajor axis",`${tiny(a)} AU`],["Eccentricity",tiny(b.e)],
+    ["Inclination",`${tiny(deg(b.i))}°`],
+    ["Orbital period",b.state==="ejected"?"Unbound":years(Math.sqrt(a**3/b.central))],
+    ["Primordial envelope",`${tiny(100*b.envelopeMass/b.mass)}% of mass`],
+    ["Secondary atmosphere",massEarth(b.atmosphereMass)]
+  ],b.removalNote||"Mass and radius are independent of on-screen marker size.")];
+  if(!c){
+    list.push(panel("Surface habitability",[["Assessment","Awaiting a world update"]]));
+    return list;
+  }
+  list.push(panel(b.state==="bound"?"Surface habitability":"Last assessed surface conditions",[
+    ["Screen",c.reason],["Orbit-mean flux",`${tiny(c.flux)} × Earth`],
+    ["Periapsis flux",`${tiny(c.peak)} × Earth`],
+    ["Incident XUV",`${tiny(c.uv)} W/m²`],
+    ["Column-equivalent pressure",c.exposed?`${tiny(c.p)} bar`:"Outside thin-surface model"],
+    ["Surface temperature",c.exposed?`${tiny(c.T,1)} K`:"Unresolved"],
+    ["Modeled water stock",`${tiny(c.water/oceanEarth)} Earth oceans`],
+    ["Potentially accessible water",`${tiny(c.surface/oceanEarth)} Earth oceans`],
+    ["Bulk phosphorus",`${tiny(c.bulkP,1)} ppm in solids`],
+    ["P access proxy",c.accessibleP>0?`${tiny(c.accessibleP)} ppm-equivalent`:"Unresolved"],
+    ["Continuous eligibility",years(w.streak)],
+    ["Stellar climate regime",c.band?"Calibrated spectral range":"Bolometric screening only"]
+  ],"This screen covers exposed, water-based surface habitats. The nutrient proxy is not a direct estimate of dissolved or bioavailable phosphorus."));
+  const h=sim.lifeHypothesis;
+  list.push(panel("Life hypothesis",h?[
+    ["Assumptions",h.name],["Sampled state",LIFE[w.phase]],
+    ["Origin chance over recorded exposure",`${tiny(100*frac(w.originHazard),2)}%`],
+    ["Origin episodes",String(w.ever)],
+    ["Base rates (/ eligible Gyr)",h.rates.map(q=>tiny(q,3)).join(" / ")]
+  ]:[["Mode","Habitability only"],["Origin and filter rates","No hypothesis selected"]],
+  h?"Rates are listed as origin, complex cells, multicellularity, technology, and loss. The cumulative origin chance is conditional on the selected rates and the recorded physical exposure; the sampled state is a separate result.":"Select a hypothesis in Sandbox to sample origins, transitions, and losses."));
+  return list;
+}
+function renderInspector() {
+  const o=sim.get(selected);
+  if(!o)return;
+  if(inspectID!==o.id||!iv)buildInspector(o);
+  iv.center.hidden=o.kind==="body"&&o.state!=="bound";
+  let cards=[];
+  if(o.kind==="body")cards=bodyPanels(o);
+  if(o.kind==="core")cards=[panel("Collapsing molecular reservoir",[
+    ["Remaining mass",massSolar(o.mass)],["Initial mass",massSolar(sum(sim.initial))],
+    ["Free-fall scale",years(sim.freefall)],["Infall model duration",years(sim.infall)],
+    ["Initial particle density",`${tiny(sim.cfg.density,0)} cm⁻³`]
+  ],"The rendered envelope is compressed to show infall next to the much smaller emerging disk.")];
+  if(o.kind==="star"){
+    const band=hzRings(o);
+    cards=[panel(o.phase,[
+      ["Mass",massSolar(o.mass)],["Radius",`${tiny(o.radius)} R☉`],["Luminosity",`${tiny(o.lum)} L☉`],
+      ["Effective temperature",o.teff?`${fixed(o.teff,0)} K`:"No photosphere yet"],
+      ["Integrated wind mass",massSolar(o.wind)],
+      ["Irradiation rings", band
+        ? `${tiny(band.inner)}–${tiny(band.outer)} AU · ${band.provisional ? "Provisional flux range" : "Spectral HZ"}`
+        : "Not shown during embedded phases"],
+      ["Cooling endpoint",years(sim.end)]
+    ],"The currently modeled stellar parameters drive disk heating, irradiation, and orbital response to mass loss.")];
+  }
+  if(o.kind==="disk")cards=[panel(o.live?"Active disk reservoirs":"Debris reservoirs",[
+    ["Total bound disk material",massEarth(o.mass)],["Gas",massEarth(o.gas)],["Fine dust",massEarth(o.dust)],
+    ["Pebbles",massEarth(o.pebbles)],["Planetesimal swarms",massEarth(o.swarms)],
+    ["Gas dispersal threshold",o.dispersal===null?"Not reached":years(o.dispersal)],
+    ["Minimum Toomre Q",Number.isFinite(o.minQ)?tiny(o.minQ,2):"Not evaluated"]
+  ],"Disk tracers are weighted by material reservoirs. They are not individually integrated grains.")];
+  if(o.kind==="zone")cards=[panel("Disk annulus",[
+    ["Radial extent",`${tiny(o.inner)}–${tiny(o.outer)} AU`],["Gas",massEarth(o.gm)],
+    ["Fine dust",massEarth(o.dm)],["Pebbles",massEarth(o.pm)],["Planetesimal swarm",massEarth(o.sm)],
+    ["Last active update",years(o.last)],["Midplane temperature",`${tiny(o.temp,1)} K`],
+    ["Aspect ratio H/r",tiny(o.h)],["Pebble Stokes number",tiny(o.st)],
+    ["Toomre Q",Number.isFinite(o.q)?tiny(o.q,2):"Not evaluated"]
+  ],"A planetesimal swarm is a resolved population with an elemental inventory, not a single body.")];
+  if(o.kind==="nebula")cards=[panel("Integrated stellar ejecta",[
+    ["Cumulative expelled mass",massSolar(o.mass)],["Current resolved wind rate",`${tiny(sim.star.windRate)} M☉/yr`]
+  ],"The visible shell is a guide to recent outflow. This inventory also includes wind material no longer near the star.")];
+  if(o.kind!=="body")cards.push(node("p","Surface-life screening does not apply to this object.","muted"));
+  iv.data.replaceChildren(...cards);composition(o);
+}
+function refresh(force=false) {
+  if(!sim)return;
+  const now=performance.now();
+  if(!force&&!uiDirty&&now-lastUI<185)return;
+  lastUI=now;uiDirty=false;
+  $("simAge").textContent=years(sim.t);
+  $("simPhase").textContent=`${sim.star.phase}${skip?" · computing skip":sim.t>=sim.end?" · endpoint":playing?"":" · paused"}`;
+  const hint=sim.star.stage===0?"Compressed core view · Drag to orbit · Scroll to zoom":
+    playing&&!skip&&$("phasePreview").checked&&!reduced.matches?
+    "Orbit preview · Drag to orbit · Scroll to zoom · Click to inspect":
+    "Computed positions · Drag to orbit · Scroll to zoom · Click to inspect";
+  $("sceneHint").textContent=hint;
+  if(sim.events.length>seen){
+    const recent=sim.events.slice(seen).reverse().find(e=>e.important);
+    if(recent){
+      $("notice").textContent=`${years(recent.t)} · ${recent.title}`;
+      $("notice").hidden=false;noticeUntil=now+4550;
+    }
+    seen=sim.events.length;
+  }
+  if(now>=noticeUntil)$("notice").hidden=true;
+  if(drawer==="objects"){renderList();renderInspector();}
+  if(drawer==="journal")renderJournal();
+  syncTransport();
+}
+
+/* ---------- Model documentation and offline diagnostics ---------- */
+const modelHTML=`
+<section class="group">
+  <h3>What is resolved</h3>
+  <p>A single core feeds a protostar and a rotating disk. Disk transport uses the thin-disk viscous equation; solids condense, drift, and feed size reservoirs. Embryos draw from those reservoirs. Migration and encounters are orbit-averaged rules, not a direct N-body solver. The model does not resolve turbulence, tides, or disk fragmentation.</p>
+  <p class="model-note">The stellar track is a reduced-order, solar-scaled phase model, checked against stellar timescales rather than imported from MIST. It uses the low-mass Cummings initial–final relation and a cooling power law. Very long-lived cases are forward projections. Winds are smooth and isotropic; the orbit response assumes slow mass loss.</p>
+  <p>Baryonic mass is conserved through tracked transfers, including material off scene. H→He and He→C/O are net ash bookkeeping; nuclear mass defects, isotopes, and trace-element decay are not resolved. Initial abundances are rounded solar/CI estimates. “Not tracked” is not a measured zero.</p>
+</section>
+<section class="group">
+  <h3>How to read habitability</h3>
+  <p>The conservative flux guide uses the Kopparapu 1 M⊕ coefficients for main-sequence spectra from 2600 to 7200 K. Outside that domain the amber rings show the provisional 0.27–1.12 Earth-flux range, not an extrapolated spectral guide. Atmospheric pressure is a thin-column equivalent. The temperature proxy uses an effective gray greenhouse and modeled water vapor, not a radiative-convective climate solver.</p>
+  <p>Earth-unit flux is orbit-averaged. Light-envelope escape is energy-limited with an assumed efficiency of 0.12; water loss has a diffusion cap. Secondary atmospheres draw atoms from the solid reservoir. Water and phosphorus availability use explicit partition and water–rock contact proxies. Large seasonal excursions, deep envelopes, and nutrients beyond these proxies are unresolved.</p>
+  <p class="model-note">A life hypothesis assigns transition and loss hazards. Each event is sampled from integrated hazard, with chosen rates acting only over the modeled conditions. The origin-chance readout is 1 − exp(−integrated origin hazard). The 21 Myr continuity gate and the life rates are scenario assumptions. Nothing in the model requires life to progress through all stages.</p>
+</section>
+<section class="group">
+  <h3>How to read the view</h3>
+  <p>Resolved orbits use AU positions, eccentricity, and inclination. Markers have minimum screen sizes, and the core and recent wind shell are compressed for visibility. Tracer colors, swirl, and globe textures are illustrative. Smooth orbit preview affects displayed orbital phase, not gravity or the clock. Pause or turn it off to see computed positions.</p>
+  <p>Use drag or arrow keys to orbit, Shift-drag to pan, and the wheel or +/− to zoom. On touch, use one-finger orbit and two-finger zoom/pan. With the canvas focused, F centers the selection and Space toggles playback. All resolved bodies are available through Objects, including archived outcomes.</p>
+</section>`;
+$("modelCard").innerHTML=modelHTML;
+const sources=node("section",null,"group"), sourceList=node("ul");
+sources.append(node("h3","Reference literature"),sourceList);
+for(const [label,href] of SOURCES){
+  const a=node("a",label);a.href=href;a.target="_blank";a.rel="noopener noreferrer";
+  const li=node("li");li.append(a);sourceList.append(li);
+}
+sourceList.append(node("li","Energy-limited atmospheric escape: Watson, Donahue & Walker (1981); the efficiency and atmospheric coupling here are modeling choices."));
+sources.append(node("p","Reference links are optional. No resources are fetched to run the simulator.","muted"));
+$("modelCard").append(sources);
+
+const yieldFrame=()=>new Promise(resolve=>setTimeout(resolve,0));
+function replayDigest(s) {
+  const ledger=s.audit();
+  return JSON.stringify({
+    t:s.t,tick:s.tick,star:[s.star.mass,s.star.lum,s.star.stage],pools:[s.disk.gas,s.disk.dust,s.disk.pebbles,s.disk.swarms],
+    bodies:[...s.bodies,...s.archive].map(b=>[b.id,b.state,b.mass,b.a,b.e,b.i,b.mean,b.world?.phase,b.world?.originHazard,
+      Array.from(s.inventory(b))]),
+    events:s.events,ledger
+  });
+}
+$("checkBtn").addEventListener("click",async()=>{
+  const out=$("diagnosticOutput"), btn=$("checkBtn"), rows=[];
+  btn.disabled=true;out.textContent="Running independent model instances…";
+  const check=(v,txt)=>rows.push(`${v?"PASS":"FAIL"}  ${txt}`);
+  try{
+    const solar=mixture(0), metal=mixture(.30);
+    check(ELEMENTS.length===118 && ELEMENTS[117].symbol==="Og" && I.P===14 && Math.abs(sum(solar)-1)<1e-12 &&
+      Math.abs((metal[I.Fe]/metal[I.H])/(solar[I.Fe]/solar[I.H])-10**.3)<1e-12,
+      "118 elements; normalized, solar-scaled mixture.");
+    const o={a:1,e:0,i:PI/6,node:0,arg:0,central:1,mean:0,epoch:0};
+    const p=C.position(o,.25);
+    check(Math.abs(meanAt(o,.25)-PI/2)<1e-12 && Math.abs(p[2]-.5)<1e-12 &&
+      Math.abs(length(p)-1)<1e-12,"1 AU / 1 M☉: one-year period and inclined 3D orbit.");
+    const hz=hzBand({stage:3,lum:1,teff:5780});
+    check(Math.abs(hz.inner-.9504)<.002 && Math.abs(hz.outer-1.676)<.003 &&
+      hzBand({stage:9,lum:1,teff:5780})===null,"Solar conservative HZ guide and spectral/phase domain gate.");
+    const tr=makeTrack(1,0,3e5,2);
+    check(tr.msLife>9e9&&tr.msLife<12e9&&profile(tr,tr.he-100,1).radius>120&&tr.mf>.5&&tr.mf<.65,
+      "Solar-mass lifetime, giant radius, and white-dwarf mass scales.");
+    const probe=new Model();
+    Object.assign(probe.star,{mass:.60,radius:.015});
+    probe.disk.live=false;probe.t=4e6;
+    const test={...o,a:10,state:"bound",radiusEarth:.4,mass:.03*EM};
+    probe.bodies=[test];probe.updateOrbits(4e6);
+    check(Math.abs(test.a*test.central-10)<1e-12,"Slow-mass-loss orbit preserves a × stellar mass.");
+    check(Math.abs(frac(.37+1.14)-(1-(1-frac(.37))*(1-frac(1.14))))<1e-14,
+      "Integrated hazard: subdividing exposure preserves probability.");
+    out.textContent=rows.join("\n")+"\n\nChecking seeded replay and material budgets…";
+    const opt={...DEFAULT,bio:"earth"}, one=new Simulation(opt), two=new Simulation(opt), age=3e6;
+    while(one.t<age){
+      for(let j=0;j<26&&one.t<age;j++)one.step();
+      await yieldFrame();
+    }
+    while(!two.advance(age,8))await yieldFrame();
+    check(replayDigest(one)===replayDigest(two),"Slow stepping and skip produce the same seeded journal and state.");
+    check(one.audit().ok&&one.disk.peakGas>0&&one.disk.swarms>0,"Early disk builds solids and conserves material.");
+    out.textContent=rows.join("\n")+"\n\nComputing the reference seed through remnant cooling…";
+    while(!two.advance(two.end,8))await yieldFrame();
+    const a=two.audit(),d=two.disk.dispersal;
+    check(d!==null&&d>.5e6&&d<20e6,`Reference gas disk dispersal: ${d===null?"not reached":years(d)}.`);
+    check(two.star.stage===9&&two.star.mass>.50&&two.star.mass<.68,
+      `Reference endpoint: ${massSolar(two.star.mass)} white dwarf, ${two.bodies.length} bound resolved bodies.`);
+    check(a.ok,`End-to-end accounting: Δmass ${a.massError.toExponential(2)} M☉; largest elemental residual ${a.maxError.toExponential(2)} M☉ (${a.element}).`);
+    const embryos=two.events.filter(e=>e.title.endsWith("resolved embryo")).length;
+    rows.push(`INFO  Reference run resolved ${embryos} embryos over its history. No preset imposes a planet count.`);
+  }catch(e){
+    console.error(e);rows.push(`ERROR  ${e.message}`);
+  }finally{
+    out.textContent=rows.join("\n");btn.disabled=false;
+  }
+});
+
+setupScene();
+$("startBtn").disabled=false;
+$("launchStatus").textContent=scene?"Ready. No network connection is required.":"Physics is ready. This browser did not provide a WebGL2 canvas.";
+let previous=performance.now();
+function frame(now) {
+  const delta=clamp((now-previous)/1000,0,.07);previous=now;
+  if(sim && $("launch").hidden){
+    try{
+      if(skip)skipFrame();
+      else if(playing){
+        const setting=$("playRate").value, rate=setting==="auto"?autoRate(sim):Number(setting);
+        goal=Math.min(sim.end,goal+delta*rate,sim.t+.55*rate);
+        sim.advance(goal,7,370);
+        if(sim.t>=sim.end){playing=false;uiDirty=true;}
+      }
+    }catch(e){
+      console.error(e);playing=false;skip=null;syncTransport();
+      $("notice").hidden=false;noticeUntil=Infinity;
+      $("notice").textContent=`Simulation update stopped: ${e.message}`;
+    }
+    if(scene){
+      try{scene.draw(sim,delta,playing&&!skip,selected);}
+      catch(e){
+        console.error(e);scene=null;tag.hidden=true;
+        renderStatus.textContent="The 3D renderer stopped. The physical model and inspectors are still available.";
+        renderStatus.hidden=false;
+      }
+    }
+    refresh();
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
