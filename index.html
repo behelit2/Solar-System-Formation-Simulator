@@ -1,5 +1,6 @@
 <!doctype html>
 <!-- solar-simulator-patch:v1 sha256=0e8c73750d937a79b3f89b32de928067f114cd2eee552a9e8c105174ab219d5b -->
+<!-- solar-simulator-worlds-life:v1 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -148,7 +149,18 @@ details > summary { cursor:pointer; color:var(--accent); }
       <button type="button" data-drawer="model" aria-controls="drawerModel" aria-expanded="false">Model</button>
       <button id="newRun" type="button">Sandbox</button>
     </nav>
+    <div id="lifeSlot" hidden>
+      <section class="life-card" aria-labelledby="lifeTitle">
+        <h2 id="lifeTitle"></h2>
+        <p id="lifeDetail" class="muted"></p>
+        <div class="row">
+          <button id="inspectLife" type="button">Inspect world</button>
+          <button id="dismissLife" type="button">Dismiss</button>
+        </div>
+      </section>
+    </div>
   </header>
+  <div id="lifeAnnouncement" class="life-sr" role="status" aria-atomic="true"></div>
   <div id="notice" role="status" hidden></div>
   <div class="transport" aria-label="Playback">
     <button id="toggleRun" type="button">Pause</button>
@@ -217,6 +229,7 @@ details > summary { cursor:pointer; color:var(--accent); }
         <label><input id="showDust" type="checkbox" checked> Disk and debris tracers</label>
         <label><input id="showOrbits" type="checkbox" checked> Orbit paths</label>
         <label><input id="showHZ" type="checkbox" checked> Habitable-zone guide, where defined</label>
+        <label><input id="showLife" type="checkbox" checked> Sampled biosphere halos</label>
         <label><input id="phasePreview" type="checkbox" checked> Smooth orbit preview during playback</label>
         <label for="quality">Tracer density
           <select id="quality"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select>
@@ -365,6 +378,19 @@ function seeded(seed) {
   };
 }
 const normal = r => Math.sqrt(-2*Math.log(Math.max(1e-12,1-r())))*Math.cos(TAU*r());
+
+// Fictional catalog. This seed stream never feeds the physical model.
+function catalogDesignation(seed) {
+  const draw=seeded(`${seed}/world-catalog-v1`);
+  return `SSF ${100000+Math.floor(900000*draw())}`;
+}
+function catalogSuffix(serial) {
+  // Serial 1 is b; serial 25 is z; serial 26 is aa.
+  let suffix="";
+  for(let n=serial+1;n>0;n=Math.floor((n-1)/26))
+    suffix=String.fromCharCode(97+(n-1)%26)+suffix;
+  return suffix;
+}
 
 const periodic = `
 H:Hydrogen He:Helium Li:Lithium Be:Beryllium B:Boron C:Carbon N:Nitrogen O:Oxygen F:Fluorine Ne:Neon
@@ -645,6 +671,7 @@ function recount(b) {
 class Model {
   constructor(options={},hooks={}) {
     this.cfg=config(options);
+    this.catalog=catalogDesignation(this.cfg.seed);
     this.hooks=hooks;
     this.rng=seeded(`${this.cfg.seed}/physics`);
     this.t=0; this.tick=0; this.serial=0; this.events=[];
@@ -659,7 +686,7 @@ class Model {
     this.initial=mixture(this.cfg.feh);
     for(let j=0;j<NE;j++)this.initial[j]*=cloudMass;
     this.core={id:"core",kind:"core",name:"Natal molecular core",stock:this.initial.slice(),mass:cloudMass};
-    this.star={id:"star",kind:"star",name:"Central star",stock:vec(),ash:vec(),
+    this.star={id:"star",kind:"star",name:this.catalog,stock:vec(),ash:vec(),
       mass:0,wind:0,windRate:0,coProduced:0,windNoted:false};
     this.disk={id:"disk",kind:"disk",name:"Circumstellar disk",mass:0,gas:0,dust:0,pebbles:0,
       swarms:0,peakGas:0,live:true,dispersal:null,minQ:Infinity,unstableTime:0,unstableNoted:false};
@@ -906,8 +933,8 @@ class Model {
           Math.abs(b.a-a)<Math.max(.11*a,4*a*((b.mass+.01*EM)/(3*m))**(1/3)));
       if(crowded)continue;
       const serial=++this.serial;
-      const b={id:`body-${serial}`,kind:"body",name:`Body ${String(serial).padStart(2,"0")}`,
-        state:"bound",born:this.t,epoch:this.t,central:m,
+      const b={id:`body-${serial}`,kind:"body",name:`${this.catalog} ${catalogSuffix(serial)}`,
+        state:"bound",born:this.t,birthAU:a,epoch:this.t,central:m,
         a,e:clamp(Math.abs(normal(this.rng))*.013,.001,.055),
         i:clamp(Math.abs(normal(this.rng))*.38*z.h,.001,.12),
         node:TAU*this.rng(),arg:TAU*this.rng(),mean:TAU*this.rng(),
@@ -969,6 +996,7 @@ class Model {
     b.state=state; b.removedAt=this.t; b.removalNote=note;
     if(keeper){
       take(keeper.solid,b.solid); take(keeper.env,b.env); take(keeper.atm,b.atm);
+      b.mergedInto=keeper.id;
     }else{
       take(dst,b.solid); take(dst,b.env); take(dst,b.atm);
     }
@@ -1198,6 +1226,22 @@ window.Origins=Object.freeze({
 .globe-card { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; }
 .globe-card canvas { width:8rem; height:8rem; }
 .globe-card figcaption { flex:1 1 8rem; }
+#lifeSlot { flex:0 0 100%; min-width:0; position:relative; z-index:2; }
+.life-card {
+  pointer-events:auto; max-width:27rem; max-height:min(14rem,42vh);
+  overflow:auto; overscroll-behavior:contain; padding:.65rem .8rem;
+  border:1px solid #a98ad8; border-radius:.7rem; background:#17152a;
+  box-shadow:0 .5rem 2rem #0006;
+}
+.life-card h2 { color:#ead9ff; overflow-wrap:anywhere; }
+.life-badge {
+  display:inline-block; padding:0 .33rem; border:1px solid #a98ad8;
+  border-radius:.35rem; color:#ead9ff; font-size:.76rem;
+}
+.life-sr {
+  position:absolute; width:1px; height:1px; padding:0; overflow:hidden;
+  clip-path:inset(50%); white-space:nowrap;
+}
 </style>
 <script>
 (() => {
@@ -1395,7 +1439,7 @@ function worldState(sim,b) {
   if(b.world)return b.world;
   const rng=seeded(sim.cfg.seed+"/"+b.id+"/biosphere");
   return b.world={rng,phase:0,forward:expDraw(rng),loss:expDraw(rng),originHazard:0,
-    streak:0,ever:0,peakPhase:0,established:false,airNoted:false,shock:0,c:null,
+    streak:0,ever:0,peakPhase:0,firstOriginAt:null,established:false,airNoted:false,shock:0,c:null,
     first:null,last:null,open:null,eligibleYears:0,readyYears:0,inBandYears:0,blockedYears:{}};
 }
 function advanceLife(sim,b,w,c,dt,readyTime) {
@@ -1423,10 +1467,16 @@ function advanceLife(sim,b,w,c,dt,readyTime) {
       if(forward<=loss){
         w.phase++;
         w.peakPhase=Math.max(w.peakPhase,w.phase);
-        if(w.phase===1)w.ever++;
-        sim.emit("life",`${b.name}: ${LIFE[w.phase]}`,
-          w.phase===1?"The selected abiogenesis process crossed its sampled threshold during sustained eligible conditions.":
+        const origin=phase===0;
+        if(origin)w.ever++;
+        const event=sim.emit("life",`${b.name}: ${LIFE[w.phase]}`,
+          origin?"The selected abiogenesis process crossed its sampled threshold during sustained eligible conditions.":
             "A transition occurred under the selected filter hypothesis; earlier forms of life can persist.",b.id);
+        if(origin){
+          event.subtype="origin";
+          event.originEpisode=w.ever;
+          if(w.firstOriginAt===null)w.firstOriginAt=event.t;
+        }
       }else{
         const next=phase>1 && !severe && w.rng()<(c.eligible?.66:.34)?(phase===4?3:1):0;
         w.phase=next;
@@ -1627,6 +1677,10 @@ const tag=node("div",null,"scene-label"); tag.hidden=true;
 const renderStatus=node("div"); renderStatus.id="renderStatus"; renderStatus.hidden=true;
 app.insertBefore(tag,canvas.nextSibling); app.insertBefore(renderStatus,tag.nextSibling);
 const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+const ORIGIN_PULSE_MS=3000;
+function hasSampledLife(b) {
+  return b?.kind==="body" && b.state==="bound" && (b.world?.phase??0)>0;
+}
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const length=a=>Math.hypot(...a);
@@ -1927,7 +1981,40 @@ class Scene {
       }
     }
   }
-  draw(sim,delta,moving,selected) {
+  lifeRings(sim,bodies,B,w,h,now,pulse) {
+    for(const q of bodies){
+      if(!hasSampledLife(sim.get(q.id)))continue;
+      const p=project(q.p,B,w,h);
+      if(!p)continue;
+      // Convert CSS pixels to scene units at the host's depth.
+      const scale=2*fov*p[2]/h;
+      const size=Math.max(11,q.drawRadius/scale+4);
+      const margin=size+32;
+      if(p[0]<-margin || p[0]>w+margin || p[1]<-margin || p[1]>h+margin)continue;
+      const ring=(pixels,alpha)=>{
+        const radius=pixels*scale, color=[.83,.65,1,alpha];
+        const point=a=>{
+          const x=radius*Math.cos(a), y=radius*Math.sin(a);
+          return q.p.map((v,i)=>v+x*B.U[i]+y*B.V[i]);
+        };
+        let last=point(0);
+        for(let j=1;j<=36;j++){
+          const next=point(j*TAU/36);
+          this.line(last,next,color);
+          last=next;
+        }
+      };
+      ring(size,.60);
+      if(pulse?.id===q.id && now<pulse.until){
+        const progress=unit(1-(pulse.until-now)/ORIGIN_PULSE_MS);
+        const grow=reduced.matches?0:smooth(progress);
+        const fade=1-grow;
+        ring(size+4+16*grow,.93*fade);
+        ring(size+9+19*grow,.68*fade);
+      }
+    }
+  }
+  draw(sim,delta,moving,selected,now,pulse) {
     const g=this.g, rect=canvas.getBoundingClientRect(),w=Math.max(1,rect.width),h=Math.max(1,rect.height);
     const quality=$("quality").value, px=Math.min(devicePixelRatio||1,quality==="low"?1.15:1.75);
     const W=Math.max(1,Math.round(w*px)),H=Math.max(1,Math.round(h*px));
@@ -1992,6 +2079,7 @@ class Scene {
     if(sel?.kind==="zone"){
       this.circle(sel.inner,0,[1,.76,.45,.52]);this.circle(sel.outer,0,[1,.76,.45,.52]);
     }
+    if($("showLife").checked)this.lifeRings(sim,bodies,B,w,h,now,pulse);
     if($("showDust").checked)this.dust(sim,quality);
     if(s.radius>0 && bodies[0]?.id==="star"){
       const p=B.eye.map(x=>x/Math.max(1e-20,length(B.eye))*bodies[0].drawRadius*1.08);
@@ -2140,6 +2228,60 @@ const drawers={time:$("drawerTime"),objects:$("drawerObjects"),journal:$("drawer
 const triggers=Array.from(document.querySelectorAll("[data-drawer]"));
 const older=button("Show older events",()=>{journalLimit+=100;logKey="";renderJournal();});
 $("journalList").after(older);older.hidden=true;
+
+// The journal owns the history. This cursor only tracks what the UI has shown.
+let lifeSeen=0, lifeInspectID=null, lifePulse=null;
+function takeOrigins() {
+  const origins=[];
+  for(;lifeSeen<sim.events.length;lifeSeen++){
+    const e=sim.events[lifeSeen];
+    if(e.category==="life" && e.subtype==="origin")origins.push(e);
+  }
+  return origins;
+}
+function hideLifeDiscovery() {
+  lifeInspectID=null;
+  lifePulse=null;
+  $("lifeSlot").hidden=true;
+  $("lifeAnnouncement").textContent="";
+}
+function presentOrigins(origins,mode="play") {
+  if(!origins.length)return;
+  // Age skips show history. Event skips can cue origins on the stop boundary.
+  const cues=mode==="play"?origins:mode==="event"?origins.filter(e=>e.t===sim.t):[];
+  const hostName=e=>sim.get(e.id)?.name??e.id;
+  const featured=cues.find(e=>hasSampledLife(sim.get(e.id)))??cues[0]??origins[0];
+  const n=origins.length;
+  let title,detail;
+  if(cues.length){
+    title=`Life ${featured.originEpisode>1?"re-emerged":"emerged"} on ${hostName(featured)}`;
+    detail=`${years(featured.t)} · ${LIFE[1]} sampled.`;
+    if(n>1)detail+=` ${n-1} other ${n===2?"origin":"origins"} in Journal → Life.`;
+  }else{
+    title=`${n} life ${n===1?"origin":"origins"} during skip`;
+    detail=origins.slice(0,3).map(e=>`${years(e.t)} · ${hostName(e)}`).join("; ");
+    if(n>3)detail+=`; ${n-3} more`;
+    detail+=". See Journal → Life for the full record.";
+  }
+  lifeInspectID=featured.id;
+  lifePulse=cues.length && hasSampledLife(sim.get(featured.id))?
+    {id:featured.id,until:performance.now()+ORIGIN_PULSE_MS}:null;
+  $("lifeTitle").textContent=title;
+  $("lifeDetail").textContent=detail;
+  $("inspectLife").textContent=!cues.length && n>1?"Inspect first world":"Inspect world";
+  $("lifeSlot").hidden=false;
+  $("lifeAnnouncement").textContent=`${title}. ${detail}`;
+}
+$("inspectLife").addEventListener("click",()=>{
+  if(!lifeInspectID || !sim?.get(lifeInspectID))return;
+  select(lifeInspectID,true);
+  drawers.objects.querySelector("button").focus({preventScroll:true});
+});
+$("dismissLife").addEventListener("click",()=>{
+  hideLifeDiscovery();
+  canvas.focus({preventScroll:true});
+});
+
 function setDrawer(name,focus=true) {
   if(drawer && drawer!==name && drawers[drawer].contains(document.activeElement)){
     const old=triggers.find(b=>b.dataset.drawer===drawer);
@@ -2209,6 +2351,7 @@ function dismissSetup() {
   refresh(true);canvas.focus({preventScroll:true});
 }
 $("newRun").addEventListener("click",()=>{
+  if(skip)finishSkip("Skip stopped");
   resumePlaying=playing;
   playing=false;skip=null;syncTransport();setDrawer(null,false);
   $("launch").hidden=false;app.inert=true;$("resumeBtn").hidden=false;
@@ -2231,6 +2374,7 @@ $("setupForm").addEventListener("submit",e=>{
   $("activeSeed").value=sim.cfg.seed;
   selected="core";playing=true;resumePlaying=true;skip=null;goal=0;seen=sim.events.length;noticeUntil=0;
   $("notice").hidden=true;$("timeStatus").textContent="";
+  lifeSeen=sim.events.length;hideLifeDiscovery();
   $("jumpAge").value=3;$("jumpUnit").value="1000000";
   listKey="";inspectID=null;iv=null;logKey="";journalLimit=100;
   setDrawer(null,false);resetCamera();if(scene)scene.reset(sim.cfg.seed);
@@ -2280,12 +2424,16 @@ function startSkip(kind,at) {
       "Choose a later age. To explore an earlier state, rerun the same seed in Sandbox.";
     return;
   }
-  playing=false;skip={kind,target};goal=sim.t;
+  if(skip)finishSkip("Previous skip stopped");
+  else if(lifeSeen<sim.events.length)presentOrigins(takeOrigins());
+  playing=false;skip={kind,target};goal=sim.t;lifePulse=null;
   $("timeStatus").textContent=kind==="event"?"Advancing until a major event occurs…":`Advancing toward ${years(target)}…`;
   syncTransport();
 }
 function finishSkip(text) {
+  const kind=skip?.kind;
   skip=null;goal=sim.t;playing=false;
+  if(kind)presentOrigins(takeOrigins(),kind);
   $("timeStatus").textContent=`${text} · ${years(sim.t)}.`;
   refresh(true);
 }
@@ -2343,7 +2491,7 @@ $("journalFilter").addEventListener("change",()=>{journalLimit=100;renderJournal
 function renderList() {
   const main=[sim.core,sim.star,sim.disk,...(sim.nebula.mass>0?[sim.nebula]:[]),...sim.bodies];
   const archives=sim.archive;
-  const key=main.map(o=>o.id+"/"+(o.type||"")).join(",")+"|"+archives.length+"|"+selected;
+  const key=main.map(o=>`${o.id}/${o.type||""}/${hasSampledLife(o)?1:0}`).join(",")+"|"+archives.length+"|"+selected;
   const box=$("objectList");
   if(key===listKey)return;
   listKey=key;
@@ -2351,6 +2499,7 @@ function renderList() {
   const focused=box.contains(document.activeElement)?document.activeElement.dataset.id:null;
   const make=o=>{
     const b=button(o.kind==="body"?`${o.name} · ${o.state==="bound"?o.type:o.state}`:o.name,()=>select(o.id));
+    if(hasSampledLife(o))b.append(" ",node("span","Life","life-badge"));
     b.dataset.id=o.id;b.setAttribute("aria-current",String(o.id===selected));return b;
   };
   const group=(key,label,items)=>{
@@ -2436,6 +2585,38 @@ function intervalText(interval,open) {
   if(!interval)return "None recorded";
   return `${years(interval.start)}–${years(interval.end)}${interval===open?" (ongoing)":""}`;
 }
+function worldBiography(b) {
+  const w=b.world, bound=b.state==="bound", h=sim.lifeHypothesis;
+  const type=b.type.toLowerCase();
+  const article=/^[aeiou]/.test(type)?"an":"a";
+  const born=`${b.name} first resolved from a planetesimal swarm near ${tiny(b.birthAU)} AU at a system age of ${years(b.born)}.`;
+  const fate=b.state==="merged"?
+    `merged into ${sim.get(b.mergedInto)?.name??"another resolved body"}`:
+    b.state==="engulfed"?"was engulfed by the star":
+    "was ejected from the system and was not assessed afterward";
+  const path=bound?
+    `It is now ${article} ${type} with a semimajor axis of ${tiny(b.a)} AU.`:
+    `At ${years(b.removedAt)}, this ${type} ${fate}.`;
+  const surface=w?.eligibleYears>0?
+    `It ${bound?"has spent":"spent"} about ${years(w.eligibleYears)} meeting the model's surface-water criteria.`:
+    w?.c?"No surface-eligible interval was recorded.":
+    bound?"Surface assessment is pending.":"No surface assessment was recorded.";
+  let life;
+  if(!h){
+    life="This run assessed habitability only; life sampling was disabled.";
+  }else if(!w?.ever){
+    life=`No biosphere ${bound?"has been":"was"} sampled under the selected hypothesis.`;
+  }else{
+    const first=`A microbial biosphere was first sampled at ${years(w.firstOriginAt)} (reported model boundary; ${h.name})`;
+    const outcome=w.phase>0?
+      `the ${bound?"current sampled state is":"last sampled state was"} “${LIFE[w.phase]}”`:
+      "the sampled biosphere was later lost";
+    life=`${first}; ${outcome}.`;
+  }
+  const card=node("section",null,"panel");
+  card.append(node("h3","World biography"),node("p",[born,path,surface,life].join(" ")));
+  return card;
+}
 function bodyPanels(b) {
   const w=b.world,c=w?.c,a=b.a;
   const list=[panel(b.type,[
@@ -2490,7 +2671,7 @@ function renderInspector() {
   iv.center.hidden=o.kind==="body"&&o.state!=="bound";
   let cards=[];
   if(o.kind==="body"){
-    cards=bodyPanels(o);
+    cards=[worldBiography(o),...bodyPanels(o)];
     if(iv.preview)paintGlobe(o,iv.preview,sim.cfg.seed);
   }
   if(o.kind==="core")cards=[panel("Collapsing molecular reservoir",[
@@ -2532,6 +2713,7 @@ function renderInspector() {
 }
 function refresh(force=false) {
   if(!sim)return;
+  if(!skip && lifeSeen<sim.events.length)presentOrigins(takeOrigins());
   const now=performance.now();
   if(!force&&!uiDirty&&now-lastUI<185)return;
   lastUI=now;uiDirty=false;
@@ -2543,7 +2725,7 @@ function refresh(force=false) {
     "Computed positions · Drag to orbit · Scroll to zoom · Click to inspect";
   $("sceneHint").textContent=hint;
   if(sim.events.length>seen){
-    const recent=sim.events.slice(seen).reverse().find(e=>e.important);
+    const recent=sim.events.slice(seen).reverse().find(e=>e.important && e.subtype!=="origin");
     if(recent){
       $("notice").textContent=`${years(recent.t)} · ${recent.title}`;
       $("notice").hidden=false;noticeUntil=now+4550;
@@ -2632,8 +2814,12 @@ function lateWindowProbe(bio) {
   drive(4e6,1.04);
   // Bounded runtime; the test does not change the seeded hazard draw.
   for(let j=0;j<(bio==="off"?20:600) && !w.ever;j++)drive(4e6,1.04);
+  const origins=s.events.filter(e=>e.category==="life" && e.subtype==="origin");
+  const originRecord=origins.length===w.ever &&
+    origins.every((e,i)=>e.id===b.id && e.important && e.originEpisode===i+1) &&
+    w.firstOriginAt===(origins[0]?.t??null);
   return {cold,short,reentered:!!w.first && !!w.last && w.first.start>age &&
-    w.last.start>w.first.end && w.readyYears>0,origin:w.ever>0,
+    w.last.start>w.first.end && w.readyYears>0,origin:w.ever>0,originRecord,
     conserved:Math.abs(budget()-original)<1e-16};
 }
 $("checkBtn").addEventListener("click",async()=>{
@@ -2666,6 +2852,8 @@ $("checkBtn").addEventListener("click",async()=>{
     check(fixture.cold&&fixture.short&&fixture.reentered&&fixture.origin&&fixture.conserved,
       "Synthetic late entrant: short window earns no origin hazard; re-entry can sample life after continuity.");
     check(off.reentered&&!off.origin&&off.conserved,"Habitability-only mode records exposure without sampling life.");
+    check(fixture.originRecord&&off.originRecord,
+      "Origin records match sampled episodes and first boundary age; none in habitability-only mode.");
     const tr=makeTrack(1,0,3e5,2);
     check(tr.msLife>9e9&&tr.msLife<12e9&&profile(tr,tr.he-100,1).radius>120&&tr.mf>.5&&tr.mf<.65,
       "Solar-mass lifetime, giant radius, and white-dwarf mass scales.");
@@ -2697,6 +2885,13 @@ $("checkBtn").addEventListener("click",async()=>{
     }
     check(replayDigest(one)===replayDigest(two),
       "Step and skip agree through cooling, including habitability and any life events.");
+    const catalogBodies=[...two.bodies,...two.archive];
+    check(two.star.name===one.star.name && catalogBodies.length===two.serial &&
+      (!two.serial || two.get("body-1")?.name===`${two.star.name} b`) &&
+      new Set(catalogBodies.map(b=>b.name)).size===catalogBodies.length &&
+      catalogBodies.every(b=>b.name.startsWith(`${two.star.name} `) &&
+        b.name===one.get(b.id)?.name && b.birthAU>0),
+      "Catalog names agree across replays, stay unique in the archive, and retain birth orbits.");
     const a=two.audit(),d=two.disk.dispersal;
     check(d!==null&&d>.5e6&&d<20e6,`Reference gas disk dispersal: ${d===null?"not reached":years(d)}.`);
     check(two.star.stage===9&&two.star.mass>.50&&two.star.mass<.68,
@@ -2766,12 +2961,14 @@ function frame(now) {
         if(sim.t>=sim.end){playing=false;uiDirty=true;}
       }
     }catch(e){
-      console.error(e);playing=false;skip=null;syncTransport();
+      console.error(e);
+      if(skip)presentOrigins(takeOrigins(),"age");
+      playing=false;skip=null;syncTransport();
       $("notice").hidden=false;noticeUntil=Infinity;
       $("notice").textContent=`Simulation update stopped: ${e.message}`;
     }
     if(scene){
-      try{scene.draw(sim,delta,playing&&!skip,selected);}
+      try{scene.draw(sim,delta,playing&&!skip,selected,now,lifePulse);}
       catch(e){
         console.error(e);scene=null;tag.hidden=true;
         renderStatus.textContent="The 3D renderer stopped. The physical model and inspectors are still available.";
