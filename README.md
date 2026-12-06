@@ -1,5 +1,4 @@
 # Solar-System-Formation-Simulator
-Solar System Formation &amp; Habitation Zone Simulator. 
 
 <img width="1613" height="1301" alt="image" src="https://github.com/user-attachments/assets/2574f457-315b-4d5b-a3e7-4d7e223a7b91" />
 
