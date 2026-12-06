@@ -1,4 +1,5 @@
 <!doctype html>
+<!-- solar-simulator-patch:v1 sha256=0e8c73750d937a79b3f89b32de928067f114cd2eee552a9e8c105174ab219d5b -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -221,8 +222,12 @@ details > summary { cursor:pointer; color:var(--accent); }
           <select id="quality"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option></select>
         </label>
       </fieldset>
+      <label class="group stack" for="activeSeed">Active seed
+        <input id="activeSeed" type="text" readonly>
+      </label>
       <div id="modelCard"></div>
       <button id="checkBtn" type="button">Run diagnostics</button>
+      <button id="sweepBtn" type="button">Run preset seed sweep</button>
       <pre id="diagnosticOutput" aria-live="polite"></pre>
     </div>
   </aside>
@@ -245,10 +250,15 @@ details > summary { cursor:pointer; color:var(--accent); }
               <option value="custom">Custom</option>
             </select>
           </label>
-          <label>Seed
-            <input id="cfgSeed" type="text" maxlength="80" value="first-light" required>
-            <small>Repeat a run with the same seed and settings.</small>
-          </label>
+          <div class="stack">
+            <label for="cfgSeed">Seed</label>
+            <div class="seed-row">
+              <input id="cfgSeed" type="text" maxlength="80" required
+                     autocomplete="off" spellcheck="false" aria-describedby="seedHelp">
+              <button type="button" id="rerollSeed">Reroll</button>
+            </div>
+            <small id="seedHelp">A fresh seed is suggested. Edit it to replay a run.</small>
+          </div>
           <label>Direct stellar infall (M☉)
             <input id="cfgMass" type="number" min=".8" max="1.5" step="any" value="1" required>
             <small>Later disk accretion can add to this mass.</small>
@@ -275,8 +285,16 @@ details > summary { cursor:pointer; color:var(--accent); }
           <label>Core particle density (cm⁻³)
             <input id="cfgDensity" type="number" min="30000" max="1000000" step="any" value="100000" required>
           </label>
-          <label>White-dwarf cooling window
-            <select id="cfgCool"><option value=".5">0.5 Gyr</option><option value="2" selected>2 Gyr</option><option value="5">5 Gyr</option></select>
+          <label>White-dwarf cooling horizon
+            <select id="cfgCool">
+              <option value="0.5">0.5 Gyr</option><option value="2" selected>2 Gyr</option>
+              <option value="5">5 Gyr</option><option value="custom">Custom duration</option>
+            </select>
+            <small>Later ages are not assessed. Replay the seed with a longer duration to look further.</small>
+          </label>
+          <label id="coolCustomBox" hidden>Custom cooling duration (Gyr)
+            <input id="cfgCoolCustom" type="number" min=".5" max="10" step="any" value="2" required disabled>
+            <small>Cooling beyond 5 Gyr is an extrapolation of the same approximate track.</small>
           </label>
         </div>
       </fieldset>
@@ -286,7 +304,7 @@ details > summary { cursor:pointer; color:var(--accent); }
           <label>Evolution model
             <select id="cfgBio">
               <option value="off">Habitability only</option>
-              <option value="earth">Earth-inspired hypothesis</option>
+              <option value="earth" selected>Earth-inspired hypothesis</option>
               <option value="rare">Rare-origin hypothesis</option>
               <option value="custom">Custom transition rates</option>
             </select>
@@ -453,7 +471,7 @@ function config(o={}) {
   return Object.freeze({
     ...o, mass:n("mass",.8,1.5),feh:n("feh",-.6,.4),disk:n("disk",.012,.09),
     size:n("size",22,90),alpha:n("alpha",.0004,.01),uv:n("uv",.4,3.2),
-    density:n("density",3e4,1e6),cool:n("cool",.5,5),
+    density:n("density",3e4,1e6),cool:n("cool",.5,10),
     seed:String(o.seed??DEFAULT.seed).trim().slice(0,80)||DEFAULT.seed,
     bio:["off","earth","rare","custom"].includes(o.bio)?o.bio:"off"
   });
@@ -1042,6 +1060,44 @@ class Model {
     }
   }
 
+  stirEccentricity(dt) {
+    // Reduced-order late stirring, not a secular or N-body integration.
+    // It adds no universal eccentricity floor and never erases a strong kick.
+    const d=this.disk, star=this.star.mass;
+    if(this.t<this.infall || !(d.peakGas>0 && star>0))return;
+    const release=smooth((.22-d.gas/d.peakGas)/.19);
+    if(!(release>0))return;
+    const until=d.dispersal===null?this.t:Math.min(this.t,d.dispersal+60e6);
+    const bs=this.bodies.filter(b=>b.state==="bound");
+    for(const b of bs){
+      const span=until-Math.max(this.t-dt,b.born,this.infall);
+      if(!(span>0))continue;
+      if(b.stirScale===undefined){
+        const r=seeded(`${this.cfg.seed}/${b.id}/late-stirring`);
+        b.stirScale=mix(.50,1.45,r());
+      }
+      let neighbors=0;
+      for(const other of bs){
+        if(other===b || other.state!=="bound")continue;
+        const r=(b.a+other.a)/2;
+        const hill=r*Math.cbrt((b.mass+other.mass)/(3*star));
+        const space=Math.abs(b.a-other.a)/Math.max(1e-12,18*hill);
+        neighbors+=unit(Math.sqrt(other.mass/Math.max(.03*EM,b.mass)))/(1+space*space);
+      }
+      let swarm=0;
+      for(const factor of [.80,1,1.25]){
+        swarm+=(this.zoneAt(b.a*factor)?.sm||0)/3;
+      }
+      const belt=frac(swarm/(.35*EM+b.mass));
+      const target=Math.min(.28,b.stirScale*release*(.039*belt+.19*frac(neighbors)));
+      if(target>b.e){
+        const tau=1.4e6+900*Math.sqrt(b.a**3/star);
+        b.e=mix(b.e,target,frac(release*span/tau));
+        this.engulfIfNeeded(b);
+      }
+    }
+  }
+
   nextTime() {
     const t=this.t,tr=this.track;
     const phaseStep=[3600,3600,185000,4e6,1.4e6,1.1e6,420000,44000,850,5e6][this.star.stage];
@@ -1084,11 +1140,16 @@ class Model {
     if(this.disk.live)this.updateDisk(dt);
     this.updateOrbits(dt);
     if(this.disk.live){this.seedBodies(dt);this.summarizeDisk();}
+    // Evolve existing atmospheres over the interval before applying the
+    // boundary's impulsive changes. Do not backdate a kick or merger.
+    if(this.hooks.world)for(const b of this.bodies)
+      if(b.state==="bound")this.hooks.world(this,b,t0,this.t);
+    this.stirEccentricity(dt);
     this.encounters(dt);
     this.bodies=this.bodies.filter(b=>b.state==="bound");
-    if(this.hooks.world)for(const b of this.bodies)this.hooks.world(this,b,t0,this.t);
+    if(this.hooks.syncWorld)for(const b of this.bodies)this.hooks.syncWorld(this,b,this.t);
     if(this.t>=this.end)this.emit("stellar","Cooling window complete",
-      `${fixed(this.cfg.cool,1)} Gyr of remnant cooling modeled; ${this.bodies.length} bound resolved bodies remain.`,"star");
+      `${fixed(this.cfg.cool,1)} Gyr of remnant cooling modeled; ${this.bodies.length} bound resolved bodies remain. Later ages were not assessed.`,"star");
     return true;
   }
   // The goal does not set the integration step; two playback schedules
@@ -1133,6 +1194,10 @@ window.Origins=Object.freeze({
 .elements td:nth-child(2), .elements th:nth-child(2) { width:45%; }
 .model-note { border-left:2px solid var(--edge); padding:.2rem 0 .2rem .65rem; }
 #diagnosticOutput { font-size:.81rem; }
+.seed-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.35rem; }
+.globe-card { display:flex; align-items:center; gap:.75rem; flex-wrap:wrap; }
+.globe-card canvas { width:8rem; height:8rem; }
+.globe-card figcaption { flex:1 1 8rem; }
 </style>
 <script>
 (() => {
@@ -1144,7 +1209,7 @@ if (!C) {
   return;
 }
 const {Model,DEFAULT,PRESETS,ELEMENTS,I,SOURCES,TAU,AU,YR,MS,EM,RE,RS,
-  clamp,unit,mix,smooth,frac,fixed,years,seeded,vec,sum,plus,take,move,
+  clamp,unit,mix,smooth,geom,frac,fixed,years,seeded,vec,sum,plus,take,move,
   mixture,makeTrack,profile,meanAt,ellipsePoint,orbitPoint,waterIce,recount}=C;
 const PI=Math.PI, gSI=6.67430e-11, oceanEarth=1.37e21/MS;
 const hWater=2.016/18.015, oWater=1-hWater, cCO2=12.011/44.009;
@@ -1188,14 +1253,15 @@ function hzRings(star) {
 
   // L is in solar luminosities; flux limits are in Earth-flux units.
   return {
+    low,high,
     inner: Math.sqrt(star.lum / high),
     outer: Math.sqrt(star.lum / low),
     provisional: !spectral
   };
 }
 
-function uvFraction(sim) {
-  const s=sim.star, a=sim.t, sat=1.12e8*sim.track.m**(-2);
+function uvFraction(sim,a=sim.t,s=sim.star) {
+  const sat=1.12e8*sim.track.m**(-2);
   let f=s.stage<=3 ? .00091*Math.max(1,a/sat)**(-1.34) :
     s.stage<=7 ? 3.5e-7 : 1e-7;
   // Hot central stars also contribute a blackbody ionizing tail (>13.6 eV).
@@ -1219,10 +1285,22 @@ function columns(b) {
 function saturation(T) {
   return .006112*Math.exp(5420*(1/273.15-1/clamp(T,140,647)));
 }
-function climate(sim,b) {
-  const c=columns(b), L=sim.star.lum, a=b.a, e=b.e, band=hzBand(sim.star);
+const SURFACE_CHECKS=Object.freeze({
+  rock:"Mass, envelope, or pressure outside the rocky-surface model",
+  season:"Orbital excursions outside the annual-mean climate model",
+  water:"Insufficient accessible condensed water",
+  pressure:"Pressure below the water triple point",
+  irradiation:"Outside the modeled irradiation band",
+  temperature:"Temperature and pressure do not support persistent surface liquid water",
+  nutrient:"Water–rock nutrient exchange unresolved"
+});
+function climate(sim,b,sample=null) {
+  const {star:s,a,e,at}=sample??{star:sim.star,a:b.a,e:b.e,at:sim.t};
+  const c=columns(b), L=s.lum, guide=hzRings(s);
+  const band=guide && !guide.provisional?guide:null;
   const flux=L/(a*a*Math.sqrt(1-e*e)), peak=L/(a*(1-e))**2;
-  const uv=1361*flux*uvFraction(sim);
+  const faint=L/(a*(1+e))**2;
+  const uv=1361*flux*uvFraction(sim,at,s);
   const albedo=.30+.19*smooth((.54-flux)/.33);
   const eq=278.3*(flux*(1-albedo))**.25;
   const optical=clamp(.10*Math.sqrt(c.p)+.49*Math.log1p(c.pCO2/.00035)+
@@ -1232,29 +1310,27 @@ function climate(sim,b) {
   const bulkP=b.solidMass>0?1e6*b.solid[I.P]/b.solidMass:0;
   const rockContact=unit(1.2-4*ice/Math.max(1e-30,b.solidMass));
   const accessibleP=bulkP*.01*rockContact;
-  const limits = band ?? BOLOMETRIC_LIMITS;
-  const runaway = flux > limits.high * 1.04;
-  const solidOK=b.solidMass>=.13*EM && b.envelopeMass<.006*b.mass && c.p<=80;
-  const waterOK=surface>=.0005*oceanEarth;
-  const pressureOK=c.p>=.00612;
-  const tempOK=T>=273.16 && T<=385 && c.p>=.90*saturation(T);
-  const lightOK = flux >= limits.low && flux <= limits.high;
-  const seasonal=e<.48 && peak<2.5;
-  const nutrientOK=accessibleP>0;
-  const exposed=solidOK && seasonal;
-  const eligible=exposed && waterOK && pressureOK && tempOK && lightOK && nutrientOK;
-  let reason;
-  if(!solidOK)reason=b.solidMass<.13*EM?"Below the surface model’s mass range":"Deep envelope or pressure beyond the surface model";
-  else if(!seasonal)reason="Large orbital excursions; annual-mean climate unresolved";
-  else if(!waterOK)reason="Insufficient accessible condensed water";
-  else if(!pressureOK)reason="Pressure below the water triple point";
-  else if(!lightOK)reason=band?"Outside the conservative irradiation band":"Outside the bolometric screening band";
-  else if(!tempOK)reason="Temperature and pressure do not support persistent surface liquid water";
-  else if(!nutrientOK)reason="Water–rock nutrient exchange unresolved";
-  else reason=band?"Passes the modeled surface-water screen":"Passes a provisional bolometric screen";
-  return {...c,flux,peak,uv,eq,T,water,surface,bulkP,accessibleP,exposed,
-    eligible,reason,runaway,band,weight:eligible ? accessibleP/(accessibleP+3)*
-      (.38+.62*Math.exp(-(((T-299)/44)**2))) : 0};
+  const runaway=flux>(guide?.high??BOLOMETRIC_LIMITS.high)*1.04;
+  const zone=!guide?"unresolved":flux<guide.low?"cold":flux>guide.high?"hot":"within";
+  const checks={
+    rock:b.solidMass>=.13*EM && b.envelopeMass<.006*b.mass && c.p<=80,
+    season:e<.48 && peak<2.5,
+    water:surface>=.0005*oceanEarth,
+    pressure:c.p>=.00612,
+    irradiation:zone==="within",
+    temperature:T>=273.16 && T<=385 && c.p>=.90*saturation(T),
+    nutrient:accessibleP>0
+  };
+  const failed=Object.keys(checks).filter(k=>!checks[k]);
+  const failures=failed.map(k=>k==="irradiation" && !guide?
+    "Stellar irradiation guide not defined in the embedded phase":SURFACE_CHECKS[k]);
+  const exposed=checks.rock && checks.season;
+  const eligible=failed.length===0;
+  const reason=failures[0]??(band?"Passes the modeled surface-water screen":
+    "Passes a provisional bolometric screen");
+  return {...c,flux,peak,faint,uv,eq,T,water,surface,bulkP,accessibleP,exposed,
+    eligible,reason,failed,failures,runaway,band,guide,zone,weight:eligible?
+      accessibleP/(accessibleP+3)*(.38+.62*Math.exp(-(((T-299)/44)**2))):0};
 }
 function atom(dst,src,i,m) {
   const a=Math.min(src[i],Math.max(0,m));
@@ -1264,7 +1340,7 @@ function transferWater(dst,src,w) {
   const q=Math.max(0,Math.min(w,src[I.H]/hWater,src[I.O]/oWater));
   atom(dst,src,I.H,q*hWater); atom(dst,src,I.O,q*oWater);
 }
-function airEvolution(sim,b,dt,c) {
+function airEvolution(sim,b,dt,c,at=sim.t) {
   if(b.mass<.055*EM)return;
   const {atm,env,solid}=b, escape=sim.lost.escape;
   // Energy-limited escape for a light envelope. No bulk energy-limited
@@ -1274,7 +1350,7 @@ function airEvolution(sim,b,dt,c) {
     energy-=move(escape,env,energy,b.envelopeMass);
   if(b.solidMass<.09*EM || sum(env)>.024*b.mass){recount(b);return;}
 
-  const age=Math.max(0,sim.t-b.born), heat=Math.exp(-age/2.1e9);
+  const age=Math.max(0,at-b.born), heat=Math.exp(-age/2.1e9);
   const active=frac(dt*heat*clamp(b.solidMass/EM,.15,3)**.4/5e8);
   const carbon=Math.min(solid[I.C]*.00032*active,solid[I.O]/2.664);
   atom(atm,solid,I.C,carbon); atom(atm,solid,I.O,2.664*carbon);
@@ -1319,7 +1395,8 @@ function worldState(sim,b) {
   if(b.world)return b.world;
   const rng=seeded(sim.cfg.seed+"/"+b.id+"/biosphere");
   return b.world={rng,phase:0,forward:expDraw(rng),loss:expDraw(rng),originHazard:0,
-    streak:0,bad:0,ever:0,established:false,airNoted:false,shock:0,c:null};
+    streak:0,ever:0,peakPhase:0,established:false,airNoted:false,shock:0,c:null,
+    first:null,last:null,open:null,eligibleYears:0,readyYears:0,inBandYears:0,blockedYears:{}};
 }
 function advanceLife(sim,b,w,c,dt,readyTime) {
   const h=sim.lifeHypothesis;
@@ -1345,6 +1422,7 @@ function advanceLife(sim,b,w,c,dt,readyTime) {
       if(forward>interval && loss>interval)break;
       if(forward<=loss){
         w.phase++;
+        w.peakPhase=Math.max(w.peakPhase,w.phase);
         if(w.phase===1)w.ever++;
         sim.emit("life",`${b.name}: ${LIFE[w.phase]}`,
           w.phase===1?"The selected abiogenesis process crossed its sampled threshold during sustained eligible conditions.":
@@ -1363,29 +1441,144 @@ function advanceLife(sim,b,w,c,dt,readyTime) {
   segment(dt-readyTime,false);
   segment(readyTime,true);
 }
-function worldStep(sim,b,t0,t1) {
-  const w=worldState(sim,b), dt=t1-Math.max(t0,b.born);
-  const pre=climate(sim,b);
-  if(dt>0)airEvolution(sim,b,dt,pre);
-  const c=w.c=dt>0?climate(sim,b):pre;
-  const before=w.streak;
-  w.streak=c.eligible?w.streak+dt:0;
-  w.bad=c.eligible?0:w.bad+dt;
+/* Refine the climate clock without changing the playback/skip time grid.
+ * Midpoint classifications approximate windows; the refinement target near
+ * bracketed crossings is 2 kyr. This is not an orbit-resolved climate solver.
+ */
+const CLIMATE_STEP=1e6, CROSSING_STEP=2e3;
+
+function forcingBetween(sim,b,t0,t1) {
+  const saved=sim.intervalStart;
+  const before=saved?.star??sim.star, after=sim.star;
+  const tr=saved?.track??sim.track;
+  const old=saved?.orbits.get(b.id);
+  const a1=b.a, e1=b.e, a0=old?.a??a1, e0=old?.e??e1;
+  return at=>{
+    const f=unit((at-t0)/(t1-t0));
+    let star;
+    if(at<=t0)star=before;
+    else if(at>=t1)star=after;
+    else {
+      star=profile(tr,at,mix(before.mass,after.mass,f));
+      if(at<tr.infall){
+        // During infall the snapshot luminosities include accretion.
+        // Use them for escape forcing; embedded spectra have no HZ guide.
+        star.lum=geom(Math.max(1e-12,before.lum),Math.max(1e-12,after.lum),f);
+        star.teff=star.radius>0?C.SOLAR_T*(star.lum/(star.radius**2))**.25:null;
+      }
+    }
+    return {star,a:geom(a0,a1,f),e:mix(e0,e1,f),at};
+  };
+}
+function closeWindow(sim,b,w,c,at) {
+  if(!w.open)return;
+  const title=w.established?"loses sustained surface suitability":"leaves surface eligibility";
+  sim.emit("climate",`${b.name} ${title}`,
+    `Estimated exit ${years(at)} · ${c.reason}.`,b.id,w.established);
+  w.open=null;
+  w.streak=0;
+  w.established=false;
+}
+function recordClimate(sim,b,w,c,lo,hi) {
+  const dt=hi-lo;
+  let ready=0;
+  if(c.zone==="within"){
+    w.inBandYears+=dt;
+    for(const k of c.failed)w.blockedYears[k]=(w.blockedYears[k]||0)+dt;
+  }
+  if(c.eligible){
+    if(!w.open){
+      w.open={start:lo,end:lo};
+      w.last=w.open;
+      if(!w.first)w.first=w.open;
+      sim.emit("climate",`${b.name} enters surface eligibility`,
+        `Estimated entry ${years(lo)} · ${c.band?"spectral HZ":"provisional flux screen"}.`,b.id,false);
+    }
+    const before=w.streak;
+    w.streak+=dt;
+    w.eligibleYears+=dt;
+    w.open.end=hi;
+    ready=Math.max(0,w.streak-STABLE)-Math.max(0,before-STABLE);
+    ready=clamp(ready,0,dt);
+    w.readyYears+=ready;
+    if(w.streak>=STABLE && !w.established){
+      w.established=true;
+      sim.emit("climate",`${b.name} sustains suitable surface conditions`,
+        `${years(STABLE)} continuously eligible by approximately ${years(w.open.start+STABLE)}. ${
+          c.band?"In-range stellar spectrum.":"Provisional stellar/climate regime."}`,b.id);
+    }
+  }else closeWindow(sim,b,w,c,lo);
+  advanceLife(sim,b,w,c,dt,ready);
+}
+function worldInterval(sim,b,lo,hi,force) {
+  if(!(hi>lo))return;
+  const w=worldState(sim,b);
+  const key=c=>`${c.zone}/${c.guide?.provisional}/${c.eligible}`;
+  function visit(left,right,f0,f1) {
+    const width=right-left, mid=left+width/2, fm=force(mid);
+    const c0=climate(sim,b,f0), cm=climate(sim,b,fm), c1=climate(sim,b,f1);
+    const fast=Math.max(c0.flux,cm.flux,c1.flux)>
+      1.08*Math.max(1e-30,Math.min(c0.flux,cm.flux,c1.flux));
+    const split=()=>{
+      visit(left,mid,f0,fm);
+      visit(mid,right,fm,f1);
+    };
+    if(width>CROSSING_STEP && (width>CLIMATE_STEP || fast ||
+        key(c0)!==key(cm) || key(cm)!==key(c1))){
+      split();
+      return;
+    }
+
+    let center=cm;
+    if(b.mass>=.055*EM){
+      // A threshold can also be crossed by evolving the atmosphere rather
+      // than moving the irradiation band. Retry those intervals at finer
+      // resolution, rolling back both the body and the escape reservoir.
+      const retry=width>CROSSING_STEP && b.solidMass>=.13*EM &&
+        (c0.zone==="within"||cm.zone==="within"||c1.zone==="within");
+      const pools=retry?[b.solid,b.env,b.atm,sim.lost.escape]:null;
+      const snapshot=pools?.map(v=>v.slice());
+      airEvolution(sim,b,width/2,cm,mid);
+      center=climate(sim,b,fm);
+      airEvolution(sim,b,width/2,center,mid);
+      if(retry){
+        const end=climate(sim,b,f1);
+        if(c0.eligible!==center.eligible || center.eligible!==end.eligible){
+          pools.forEach((v,i)=>v.set(snapshot[i]));
+          recount(b);
+          split();
+          return;
+        }
+      }
+    }
+    recordClimate(sim,b,w,center,left,right);
+  }
+  visit(lo,hi,force(lo),force(hi));
+}
+function syncWorld(sim,b,at) {
+  const w=worldState(sim,b), c=w.c=climate(sim,b);
+  // This also handles instantaneous changes caused by encounters at a
+  // step boundary. An instantaneous entry does not earn exposure time.
+  if(!c.eligible)closeWindow(sim,b,w,c,at);
   if(!w.airNoted && c.exposed && c.p>=.06){
     w.airNoted=true;
     sim.emit("climate",`${b.name} develops a resolvable atmosphere`,
       `The modeled atmospheric column reached ${tiny(c.p)} bar equivalent.`,b.id,false);
   }
-  if(w.streak>=STABLE && !w.established){
-    w.established=true;
-    sim.emit("climate",`${b.name} sustains suitable surface conditions`,
-      `${years(STABLE)} of modeled liquid-water eligibility. ${c.band?"In-range stellar spectrum.":"Provisional stellar/climate regime."}`,b.id);
-  }else if(w.established && w.bad>=12e6){
-    w.established=false;
-    sim.emit("climate",`${b.name} loses sustained surface suitability`,`${c.reason}.`,b.id);
+}
+function worldStep(sim,b,t0,t1) {
+  const lo=Math.max(t0,b.born);
+  if(t1>lo){
+    const force=forcingBetween(sim,b,t0,t1);
+    const tr=sim.intervalStart?.track??sim.track;
+    // Split at the luminosity minimum following helium ignition.
+    const turn=tr.he+.055*(tr.agb-tr.he);
+    if(turn>lo && turn<t1){
+      worldInterval(sim,b,lo,turn,force);
+      worldInterval(sim,b,turn,t1,force);
+    }else worldInterval(sim,b,lo,t1,force);
   }
-  const ready=c.eligible?Math.max(0,w.streak-STABLE)-Math.max(0,before-STABLE):0;
-  if(dt>0)advanceLife(sim,b,w,c,dt,clamp(ready,0,dt));
+  syncWorld(sim,b,t1);
 }
 function impactStep(sim,keep,drop,speed) {
   const w=worldState(sim,keep);
@@ -1400,11 +1593,25 @@ function impactStep(sim,keep,drop,speed) {
 }
 class Simulation extends Model {
   constructor(cfg={}) {
-    super(cfg,{world:worldStep,impact:impactStep});
+    super(cfg,{world:worldStep,syncWorld,impact:impactStep});
     this.lifeHypothesis=hypothesis(this.cfg);
+  }
+  step() {
+    if(this.t>=this.end)return false;
+    const s=this.star;
+    this.intervalStart={track:this.track,
+      star:{stage:s.stage,lum:s.lum,teff:s.teff,mass:s.mass},
+      orbits:new Map(this.bodies.map(b=>[b.id,{a:b.a,e:b.e}]))};
+    try{return super.step();}
+    finally{this.intervalStart=null;}
   }
   retire(b,state,...args) {
     super.retire(b,state,...args);
+    if(b.world?.open){
+      // Keep the already recorded interval, without crediting any
+      // unmodeled exposure between the last update and retirement.
+      b.world.open=null;b.world.streak=0;b.world.established=false;
+    }
     if(b.world?.phase){
       const text=state==="ejected"?"Its biosphere leaves the modeled stellar environment.":
         state==="engulfed"?"The host world entered the stellar envelope.":
@@ -1510,7 +1717,7 @@ void main(){
   float rim=pow(1.-face,2.4)*air*(.18+.82*light);
   float surface=style>1.5?.82+.15*sin(34.*n.z+5.*grain)+.13*grain
     :style>.5?.78+.38*grain:.60+.56*grain;
-  color=vec4(tint*surface*(.115+.885*sqrt(light))+vec3(.39,.62,.88)*rim*.50,1.);
+  color=vec4(tint*surface*(.30+.70*sqrt(light))+vec3(.39,.62,.88)*rim*.60,1.);
 }`;
 function shaderProgram(g,vs,fs,names) {
   const compile=(type,src)=>{
@@ -1543,11 +1750,76 @@ function starTint(T) {
   return [mix(1,.64,x),mix(.91,.79,x),mix(.78,1,x)];
 }
 function bodyTint(b) {
-  const gas=b.envelopeMass/Math.max(b.mass,1e-30);
-  if(gas>.035)return {rgb:gas>.42?[.86,.66,.46]:[.40,.72,.82],style:2};
-  if(b.iceMass>.25*b.solidMass)return {rgb:[.68,.84,.92],style:1};
-  const iron=unit(3*b.solid[I.Fe]/Math.max(b.solidMass,1e-30));
-  return {rgb:[mix(.58,.84,iron),mix(.66,.50,iron),mix(.67,.38,iron)],style:0};
+  const {solid,env}=b.snapshot||b;
+  const solids=Math.max(1e-30,b.solidMass), envelope=Math.max(1e-30,b.envelopeMass);
+  const ice=unit(b.iceMass/solids), gas=unit(b.envelopeMass/Math.max(1e-30,b.mass));
+  const metal=unit((solid[I.Fe]+solid[I.Ni])/solids);
+  const silicate=unit(2.1*(solid[I.Mg]+solid[I.Si])/solids);
+  const lightGas=unit((env[I.H]+env[I.He])/envelope);
+  const blend=(a,z,f)=>a.map((v,i)=>mix(v,z[i],f));
+  const rock=blend([.49,.52,.55],[.67,.68,.62],silicate);
+  const metalRock=blend(rock,[.82,.52,.36],smooth((metal-.09)/.57));
+  const icy=blend(metalRock,[.73,.88,.97],smooth((ice-.02)/.48));
+  const gasColor=blend([.42,.69,.84],[.91,.72,.50],smooth((gas-.055)/.60));
+  const cloudy=gas>.035 && lightGas>.50;
+  const rgb=cloudy?gasColor:icy;
+  const style=cloudy?2:ice>.14?1:0;
+  const air=unit((cloudy?.60:0)+Math.log1p(b.world?.c?.p||0)/4);
+  const description=cloudy?
+    `Hydrogen–helium envelope · ${fixed(100*gas,1)}% of total mass`:
+    `Rock/ice palette · ${fixed(100*metal,1)}% Fe + Ni and ${fixed(100*ice,1)}% water-ice proxy in solids`;
+  return {rgb,style,air,description};
+}
+function globeSeed(seed,id) {
+  return seeded(`${seed}/${id}/globe`)()*97;
+}
+function paintGlobe(b,preview,seed) {
+  const m=bodyTint(b);
+  preview.caption.textContent=`${m.description}. Illustrative globe; not to scale.`;
+  const cv=preview.canvas, key=[b.id,m.style,...m.rgb.map(x=>fixed(x,2)),fixed(m.air,1),seed].join("/");
+  if(cv.dataset.material===key)return;
+  let ctx;
+  try{ctx=cv.getContext("2d");}catch(e){ctx=null;}
+  if(!ctx){cv.hidden=true;return;}
+  cv.dataset.material=key;
+  const r=seeded(`${seed}/${b.id}/preview-detail`);
+  const mid=cv.width/2,R=mid-6;
+  const tone=f=>`rgb(${m.rgb.map(x=>Math.round(255*unit(x*f))).join(",")})`;
+  ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.save();
+  ctx.translate(mid,mid);
+  ctx.beginPath();ctx.arc(0,0,R,0,TAU);ctx.clip();
+  ctx.fillStyle=tone(1);
+  ctx.fillRect(-R,-R,2*R,2*R);
+  if(m.style===2){
+    for(let y=-R;y<R;y+=4+6*r()){
+      ctx.beginPath();ctx.moveTo(-R,y);
+      ctx.quadraticCurveTo(0,y+mix(-13,13,r()),R,y+3);
+      ctx.strokeStyle=tone(mix(.66,1.19,r()));
+      ctx.globalAlpha=mix(.32,.66,r());
+      ctx.lineWidth=mix(2,9,r());ctx.stroke();
+    }
+  }else{
+    for(let i=0;i<125;i++){
+      const x=mix(-R,R,r()), y=mix(-R,R,r()), size=mix(1,11,r());
+      ctx.beginPath();ctx.ellipse(x,y,size,size*mix(.35,1,r()),TAU*r(),0,TAU);
+      ctx.fillStyle=tone(mix(.62,1.20,r()));
+      ctx.globalAlpha=mix(.08,.32,r());ctx.fill();
+    }
+  }
+  ctx.globalAlpha=1;
+  const shade=ctx.createRadialGradient(-.39*R,-.43*R,.04*R,-.13*R,-.16*R,1.25*R);
+  shade.addColorStop(0,"rgba(255,255,255,.22)");
+  shade.addColorStop(.36,"rgba(12,21,35,0)");
+  shade.addColorStop(.74,"rgba(8,15,30,.32)");
+  shade.addColorStop(1,"rgba(4,9,20,.83)");
+  ctx.fillStyle=shade;ctx.fillRect(-R,-R,2*R,2*R);
+  ctx.restore();
+  if(m.air>.08){
+    ctx.beginPath();ctx.arc(mid,mid,R,0,TAU);
+    ctx.strokeStyle=`rgba(150,195,240,${.60*m.air})`;
+    ctx.lineWidth=2;ctx.stroke();
+  }
 }
 const perZone=460, zonesInView=35;
 class Scene {
@@ -1669,8 +1941,8 @@ class Scene {
       if(preview)phase=(this.orbitPreview.get(b.id)??phase)+delta*clamp(1.52*Math.sqrt(b.central/b.a**3),.065,5.5);
       this.orbitPreview.set(b.id,phase%TAU);
       const p=orbitPoint(b,phase);pos.set(b.id,p);
-      bodies.push({id:b.id,p,r:b.radiusEarth*RE,...bodyTint(b),seed:b.born*.000031%101,
-        air:unit(Math.log1p((b.world?.c?.p||0)*1.3)/3)});
+      bodies.push({id:b.id,p,r:b.radiusEarth*RE,...bodyTint(b),
+        seed:globeSeed(sim.cfg.seed,b.id)});
     }
     const s=sim.star, starColor=starTint(s.teff||5772);
     if(s.radius>0)bodies.unshift({id:"star",p:[0,0,0],r:s.radius*RS,rgb:starColor,style:3,seed:2.51,air:0});
@@ -1682,7 +1954,8 @@ class Scene {
     this.rect={w,h};this.solids=bodies;
     for(const q of bodies){
       const z=dot(sub(q.p,B.eye),B.F);
-      q.drawRadius=Math.max(q.r,z*2*fov/h*(q.style===3?6.5:3.2));
+      const floor=q.id==="star"?6.5:q.id===selected?6.0:4.9;
+      q.drawRadius=Math.max(q.r,z*2*fov/h*floor);
     }
 
     g.clear(g.COLOR_BUFFER_BIT|g.DEPTH_BUFFER_BIT);
@@ -1889,19 +2162,45 @@ document.addEventListener("keydown",e=>{
   if(skip){finishSkip("Skip stopped");return;}
   if(drawer)setDrawer(null);
 });
+function fillSeed() {
+  const words=new Uint32Array(3);
+  if(globalThis.crypto?.getRandomValues)globalThis.crypto.getRandomValues(words);
+  else for(let i=0;i<words.length;i++)words[i]=Math.floor(Math.random()*4294967296);
+  const input=$("cfgSeed");
+  input.value=Array.from(words,x=>x.toString(16).padStart(8,"0")).join("");
+  input.setCustomValidity("");
+}
+function syncCoolingField() {
+  const custom=$("cfgCool").value==="custom";
+  $("coolCustomBox").hidden=!custom;
+  $("cfgCoolCustom").disabled=!custom;
+}
 function setPreset(key) {
   const p=PRESETS[key];
   if(!p)return;
-  for(const [k,id] of Object.entries(fields))$(id).value=k==="disk"?100*p[k]:p[k];
+  for(const [k,id] of Object.entries(fields))
+    if(k!=="seed")$(id).value=k==="disk"?100*p[k]:p[k];
+  syncCoolingField();
 }
 $("preset").addEventListener("change",()=>setPreset($("preset").value));
-for(const id of Object.values(fields))$(id).addEventListener("input",()=>{$("preset").value="custom";});
+for(const [k,id] of Object.entries(fields))
+  if(k!=="seed")$(id).addEventListener("input",()=>{$("preset").value="custom";});
+$("cfgCool").addEventListener("change",syncCoolingField);
+$("cfgCoolCustom").addEventListener("input",()=>{$("preset").value="custom";});
+$("cfgSeed").addEventListener("input",()=>$("cfgSeed").setCustomValidity(""));
+$("rerollSeed").addEventListener("click",fillSeed);
+fillSeed();
+syncCoolingField();
 $("cfgBio").addEventListener("change",()=>{
   $("bioDetails").open=$("cfgBio").value==="custom";
 });
 function formConfig() {
   const o={bio:$("cfgBio").value,rates:rateIDs.map(id=>$(id).valueAsNumber)};
-  for(const [k,id] of Object.entries(fields))o[k]=k==="seed"?$(id).value:Number($(id).value)/(k==="disk"?100:1);
+  for(const [k,id] of Object.entries(fields)){
+    if(k==="seed")o[k]=$(id).value;
+    else if(k==="cool" && $(id).value==="custom")o[k]=$("cfgCoolCustom").valueAsNumber;
+    else o[k]=Number($(id).value)/(k==="disk"?100:1);
+  }
   return o;
 }
 function dismissSetup() {
@@ -1913,14 +2212,23 @@ $("newRun").addEventListener("click",()=>{
   resumePlaying=playing;
   playing=false;skip=null;syncTransport();setDrawer(null,false);
   $("launch").hidden=false;app.inert=true;$("resumeBtn").hidden=false;
-  $("launchStatus").textContent="Start a new seed, or return to the current system.";
+  fillSeed();
+  $("launchStatus").textContent="Start with the suggested seed, enter your own, or return to the current system.";
   $("preset").focus();
 });
 $("resumeBtn").addEventListener("click",dismissSetup);
 $("setupForm").addEventListener("submit",e=>{
   e.preventDefault();
+  const seed=$("cfgSeed");
+  seed.value=seed.value.trim();
+  if(!seed.value){
+    seed.setCustomValidity("Enter a seed or use Reroll.");
+    seed.reportValidity();
+    return;
+  }
   try{sim=new Simulation(formConfig());}
   catch(err){console.error(err);$("launchStatus").textContent="The model could not initialize. Check the numeric inputs.";return;}
+  $("activeSeed").value=sim.cfg.seed;
   selected="core";playing=true;resumePlaying=true;skip=null;goal=0;seen=sim.events.length;noticeUntil=0;
   $("notice").hidden=true;$("timeStatus").textContent="";
   $("jumpAge").value=3;$("jumpUnit").value="1000000";
@@ -2093,8 +2401,18 @@ function buildInspector(o) {
   }
   table.append(body);
   details.append(node("summary","Elemental inventory · all 118 elements"),phase,resume,table);
-  box.replaceChildren(title,bar,data,details);
-  iv={data,details,phase,resume,cells,center};
+  let preview=null;
+  if(o.kind==="body"){
+    const figure=node("figure",null,"panel globe-card"), canvas=node("canvas");
+    const caption=node("figcaption",null,"muted");
+    canvas.width=128;canvas.height=128;
+    canvas.setAttribute("role","img");
+    canvas.setAttribute("aria-label","Illustrative composition globe");
+    figure.append(canvas,caption);
+    preview={figure,canvas,caption};
+  }
+  box.replaceChildren(title,bar,...(preview?[preview.figure]:[]),data,details);
+  iv={data,details,phase,resume,cells,center,preview};
   inspectID=o.id;
   const update=()=>{const object=sim?.get(inspectID);if(object)composition(object);};
   details.addEventListener("toggle",update);phase.addEventListener("change",update);
@@ -2114,12 +2432,18 @@ function composition(o) {
       p<.001?`${p.toExponential(2)}%`:`${p.toFixed(p>1?3:5)}%`;
   }
 }
+function intervalText(interval,open) {
+  if(!interval)return "None recorded";
+  return `${years(interval.start)}–${years(interval.end)}${interval===open?" (ongoing)":""}`;
+}
 function bodyPanels(b) {
   const w=b.world,c=w?.c,a=b.a;
   const list=[panel(b.type,[
     ["Status",b.state==="bound"?"Bound":`${b.state} at ${years(b.removedAt)}`],
     ["Mass",massEarth(b.mass)],["Radius",`${tiny(b.radiusEarth)} R⊕`],
     ["Semimajor axis",`${tiny(a)} AU`],["Eccentricity",tiny(b.e)],
+    ["Periapsis / apoapsis",`${tiny(a*(1-b.e))} / ${tiny(a*(1+b.e))} AU${
+      b.state==="ejected"?" (last bound elements)":""}`],
     ["Inclination",`${tiny(deg(b.i))}°`],
     ["Orbital period",b.state==="ejected"?"Unbound":years(Math.sqrt(a**3/b.central))],
     ["Primordial envelope",`${tiny(100*b.envelopeMass/b.mass)}% of mass`],
@@ -2130,8 +2454,9 @@ function bodyPanels(b) {
     return list;
   }
   list.push(panel(b.state==="bound"?"Surface habitability":"Last assessed surface conditions",[
-    ["Screen",c.reason],["Orbit-mean flux",`${tiny(c.flux)} × Earth`],
-    ["Periapsis flux",`${tiny(c.peak)} × Earth`],
+    ["Screen",c.reason],["Failed checks",c.failures.join("; ")||"None"],
+    ["Orbit-mean flux",`${tiny(c.flux)} × Earth`],
+    ["Periapsis / apoapsis flux",`${tiny(c.peak)} / ${tiny(c.faint)} × Earth`],
     ["Incident XUV",`${tiny(c.uv)} W/m²`],
     ["Column-equivalent pressure",c.exposed?`${tiny(c.p)} bar`:"Outside thin-surface model"],
     ["Surface temperature",c.exposed?`${tiny(c.T,1)} K`:"Unresolved"],
@@ -2140,13 +2465,19 @@ function bodyPanels(b) {
     ["Bulk phosphorus",`${tiny(c.bulkP,1)} ppm in solids`],
     ["P access proxy",c.accessibleP>0?`${tiny(c.accessibleP)} ppm-equivalent`:"Unresolved"],
     ["Continuous eligibility",years(w.streak)],
-    ["Stellar climate regime",c.band?"Calibrated spectral range":"Bolometric screening only"]
+    ["First suitable interval",intervalText(w.first,w.open)],
+    ["Most recent suitable interval",intervalText(w.last,w.open)],
+    ["Cumulative eligible time",years(w.eligibleYears)],
+    ["Eligible time after continuity gate",years(w.readyYears)],
+    ["Stellar climate regime",c.band?"Calibrated spectral range":
+      c.guide?"Provisional bolometric screening":"Irradiation guide not defined"]
   ],"This screen covers exposed, water-based surface habitats. The nutrient proxy is not a direct estimate of dissolved or bioavailable phosphorus."));
   const h=sim.lifeHypothesis;
   list.push(panel("Life hypothesis",h?[
     ["Assumptions",h.name],["Sampled state",LIFE[w.phase]],
     ["Origin chance over recorded exposure",`${tiny(100*frac(w.originHazard),2)}%`],
     ["Origin episodes",String(w.ever)],
+    ["Highest sampled state",LIFE[w.peakPhase]],
     ["Base rates (/ eligible Gyr)",h.rates.map(q=>tiny(q,3)).join(" / ")]
   ]:[["Mode","Habitability only"],["Origin and filter rates","No hypothesis selected"]],
   h?"Rates are listed as origin, complex cells, multicellularity, technology, and loss. The cumulative origin chance is conditional on the selected rates and the recorded physical exposure; the sampled state is a separate result.":"Select a hypothesis in Sandbox to sample origins, transitions, and losses."));
@@ -2158,7 +2489,10 @@ function renderInspector() {
   if(inspectID!==o.id||!iv)buildInspector(o);
   iv.center.hidden=o.kind==="body"&&o.state!=="bound";
   let cards=[];
-  if(o.kind==="body")cards=bodyPanels(o);
+  if(o.kind==="body"){
+    cards=bodyPanels(o);
+    if(iv.preview)paintGlobe(o,iv.preview,sim.cfg.seed);
+  }
   if(o.kind==="core")cards=[panel("Collapsing molecular reservoir",[
     ["Remaining mass",massSolar(o.mass)],["Initial mass",massSolar(sum(sim.initial))],
     ["Free-fall scale",years(sim.freefall)],["Infall model duration",years(sim.infall)],
@@ -2173,7 +2507,8 @@ function renderInspector() {
       ["Irradiation rings", band
         ? `${tiny(band.inner)}–${tiny(band.outer)} AU · ${band.provisional ? "Provisional flux range" : "Spectral HZ"}`
         : "Not shown during embedded phases"],
-      ["Cooling endpoint",years(sim.end)]
+      ["Assessment horizon",`${years(sim.end)} · later ages not assessed`],
+      ["Remnant cooling",`${sim.cfg.cool} Gyr${sim.cfg.cool>5?" · extended extrapolation":""}`]
     ],"The currently modeled stellar parameters drive disk heating, irradiation, and orbital response to mass loss.")];
   }
   if(o.kind==="disk")cards=[panel(o.live?"Active disk reservoirs":"Debris reservoirs",[
@@ -2225,7 +2560,7 @@ function refresh(force=false) {
 const modelHTML=`
 <section class="group">
   <h3>What is resolved</h3>
-  <p>A single core feeds a protostar and a rotating disk. Disk transport uses the thin-disk viscous equation; solids condense, drift, and feed size reservoirs. Embryos draw from those reservoirs. Migration and encounters are orbit-averaged rules, not a direct N-body solver. The model does not resolve turbulence, tides, or disk fragmentation.</p>
+  <p>A single core feeds a protostar and a rotating disk. Disk transport uses the thin-disk viscous equation; solids condense, drift, and feed size reservoirs. Embryos draw from those reservoirs. Migration, encounters, and late eccentricity stirring are orbit-averaged proxies, not a direct N-body solver. Stirring strengthens as gas damping weakens and depends on neighboring bodies and residual swarms. The model does not resolve turbulence, tides, or disk fragmentation.</p>
   <p class="model-note">The stellar track is a reduced-order, solar-scaled phase model, checked against stellar timescales rather than imported from MIST. It uses the low-mass Cummings initial–final relation and a cooling power law. Very long-lived cases are forward projections. Winds are smooth and isotropic; the orbit response assumes slow mass loss.</p>
   <p>Baryonic mass is conserved through tracked transfers, including material off scene. H→He and He→C/O are net ash bookkeeping; nuclear mass defects, isotopes, and trace-element decay are not resolved. Initial abundances are rounded solar/CI estimates. “Not tracked” is not a measured zero.</p>
 </section>
@@ -2233,11 +2568,11 @@ const modelHTML=`
   <h3>How to read habitability</h3>
   <p>The conservative flux guide uses the Kopparapu 1 M⊕ coefficients for main-sequence spectra from 2600 to 7200 K. Outside that domain the amber rings show the provisional 0.27–1.12 Earth-flux range, not an extrapolated spectral guide. Atmospheric pressure is a thin-column equivalent. The temperature proxy uses an effective gray greenhouse and modeled water vapor, not a radiative-convective climate solver.</p>
   <p>Earth-unit flux is orbit-averaged. Light-envelope escape is energy-limited with an assumed efficiency of 0.12; water loss has a diffusion cap. Secondary atmospheres draw atoms from the solid reservoir. Water and phosphorus availability use explicit partition and water–rock contact proxies. Large seasonal excursions, deep envelopes, and nutrients beyond these proxies are unresolved.</p>
-  <p class="model-note">A life hypothesis assigns transition and loss hazards. Each event is sampled from integrated hazard, with chosen rates acting only over the modeled conditions. The origin-chance readout is 1 − exp(−integrated origin hazard). The 21 Myr continuity gate and the life rates are scenario assumptions. Nothing in the model requires life to progress through all stages.</p>
+  <p class="model-note">A life hypothesis assigns transition and loss hazards. Each event is sampled from integrated hazard, with chosen rates acting only over the modeled conditions. The origin-chance readout is 1 − exp(−integrated origin hazard). The 21 Myr gate starts when a world becomes continuously eligible and can start again after a break. The stellar track is assessed through its chosen endpoint, not through a fixed life window. Climate substeps estimate eligibility transitions; the journal reports events at computed model boundaries. The continuity duration and the life rates are scenario assumptions. Nothing in the model requires life to progress through all stages.</p>
 </section>
 <section class="group">
   <h3>How to read the view</h3>
-  <p>Resolved orbits use AU positions, eccentricity, and inclination. Markers have minimum screen sizes, and the core and recent wind shell are compressed for visibility. Tracer colors, swirl, and globe textures are illustrative. Smooth orbit preview affects displayed orbital phase, not gravity or the clock. Pause or turn it off to see computed positions.</p>
+  <p>Resolved orbits use AU positions, eccentricity, and inclination. Markers have minimum screen sizes, and the core and recent wind shell are compressed for visibility. The inspector preview and scene globes use the same bulk-material palette. Tracer colors, swirl, and globe textures are illustrative, not surface or atmospheric chemistry predictions. Smooth orbit preview affects displayed orbital phase, not gravity or the clock. Pause or turn it off to see computed positions.</p>
   <p>Use drag or arrow keys to orbit, Shift-drag to pan, and the wheel or +/− to zoom. On touch, use one-finger orbit and two-finger zoom/pan. With the canvas focused, F centers the selection and Space toggles playback. All resolved bodies are available through Objects, including archived outcomes.</p>
 </section>`;
 $("modelCard").innerHTML=modelHTML;
@@ -2256,14 +2591,54 @@ function replayDigest(s) {
   const ledger=s.audit();
   return JSON.stringify({
     t:s.t,tick:s.tick,star:[s.star.mass,s.star.lum,s.star.stage],pools:[s.disk.gas,s.disk.dust,s.disk.pebbles,s.disk.swarms],
-    bodies:[...s.bodies,...s.archive].map(b=>[b.id,b.state,b.mass,b.a,b.e,b.i,b.mean,b.world?.phase,b.world?.originHazard,
+    bodies:[...s.bodies,...s.archive].map(b=>[b.id,b.state,b.mass,b.a,b.e,b.i,b.mean,b.world?.phase,b.world?.originHazard,b.world?.eligibleYears,b.world?.readyYears,b.world?.first,b.world?.last,
       Array.from(s.inventory(b))]),
     events:s.events,ledger
   });
 }
+function lateWindowProbe(bio) {
+  // Synthetic irradiation schedule, but real reservoir, climate, window,
+  // and hazard code. This body is not inserted into any formation preset.
+  const s=new Simulation({...DEFAULT,seed:"late-window-fixture-v1",bio,rates:[20,0,0,0,0]});
+  const b={id:"climate-fixture",name:"Synthetic rocky world",born:0,a:1.4,e:.07,
+    solid:vec(),env:vec(),atm:vec()};
+  for(const [element,f] of [["Fe",.30],["O",.42],["Si",.16],["Mg",.115],["P",.001]]){
+    b.solid[I[element]]=f*EM;
+  }
+  b.solid[I.H]+=hWater*12*oceanEarth;
+  b.solid[I.O]+=oWater*12*oceanEarth;
+  recount(b);
+  b.atm[I.N]=10/columns(b).bar; // An explicit nitrogen background for the test.
+  recount(b);
+  const budget=()=>sum(b.solid)+sum(b.env)+sum(b.atm)+sum(s.lost.escape);
+  const original=budget(), age=6e9, scale=b.a*b.a*Math.sqrt(1-b.e*b.e);
+  let flux=.25;
+  s.t=age;
+  Object.assign(s.star,{stage:3,teff:5780,lum:scale*flux});
+  syncWorld(s,b,s.t);
+  const w=b.world, cold=w.c.zone==="cold" && !w.c.eligible;
+  function drive(span,nextFlux){
+    const lo=s.t, hi=lo+span;
+    const force=at=>({at,a:b.a,e:b.e,star:{stage:3,teff:5780,
+      lum:scale*mix(flux,nextFlux,unit((at-lo)/span))}});
+    s.t=hi;
+    Object.assign(s.star,force(hi).star);
+    worldInterval(s,b,lo,hi,force);
+    syncWorld(s,b,hi);
+    flux=nextFlux;
+  }
+  drive(6e6,1.04);drive(9e6,1.04);drive(4e6,.25);
+  const short=w.eligibleYears>0 && w.readyYears===0 && w.streak===0 && w.ever===0;
+  drive(4e6,1.04);
+  // Bounded runtime; the test does not change the seeded hazard draw.
+  for(let j=0;j<(bio==="off"?20:600) && !w.ever;j++)drive(4e6,1.04);
+  return {cold,short,reentered:!!w.first && !!w.last && w.first.start>age &&
+    w.last.start>w.first.end && w.readyYears>0,origin:w.ever>0,
+    conserved:Math.abs(budget()-original)<1e-16};
+}
 $("checkBtn").addEventListener("click",async()=>{
   const out=$("diagnosticOutput"), btn=$("checkBtn"), rows=[];
-  btn.disabled=true;out.textContent="Running independent model instances…";
+  btn.disabled=true;$("sweepBtn").disabled=true;out.textContent="Running independent model instances…";
   const check=(v,txt)=>rows.push(`${v?"PASS":"FAIL"}  ${txt}`);
   try{
     const solar=mixture(0), metal=mixture(.30);
@@ -2277,6 +2652,20 @@ $("checkBtn").addEventListener("click",async()=>{
     const hz=hzBand({stage:3,lum:1,teff:5780});
     check(Math.abs(hz.inner-.9504)<.002 && Math.abs(hz.outer-1.676)<.003 &&
       hzBand({stage:9,lum:1,teff:5780})===null,"Solar conservative HZ guide and spectral/phase domain gate.");
+    const elliptic={...o,a:2,e:.30};
+    check(Math.abs(length(ellipsePoint(elliptic,0))-1.4)<1e-12 &&
+      Math.abs(length(ellipsePoint(elliptic,PI))-2.6)<1e-12,
+      "Eccentric orbit has the expected periapsis and apoapsis.");
+    const late=hzRings({stage:9,lum:.04,teff:14000});
+    const later=hzRings({stage:9,lum:.01,teff:14000});
+    check(late?.provisional && later?.provisional &&
+      Math.abs(late.outer/later.outer-2)<1e-12,"Provisional rings move during white-dwarf cooling.");
+    const horizon=new Model({...DEFAULT,cool:7});
+    check(Math.abs(horizon.end-horizon.track.wd-7e9)<1,"Custom horizon extends the cooling calculation.");
+    const fixture=lateWindowProbe("custom"), off=lateWindowProbe("off");
+    check(fixture.cold&&fixture.short&&fixture.reentered&&fixture.origin&&fixture.conserved,
+      "Synthetic late entrant: short window earns no origin hazard; re-entry can sample life after continuity.");
+    check(off.reentered&&!off.origin&&off.conserved,"Habitability-only mode records exposure without sampling life.");
     const tr=makeTrack(1,0,3e5,2);
     check(tr.msLife>9e9&&tr.msLife<12e9&&profile(tr,tr.he-100,1).radius>120&&tr.mf>.5&&tr.mf<.65,
       "Solar-mass lifetime, giant radius, and white-dwarf mass scales.");
@@ -2299,6 +2688,15 @@ $("checkBtn").addEventListener("click",async()=>{
     check(one.audit().ok&&one.disk.peakGas>0&&one.disk.swarms>0,"Early disk builds solids and conserves material.");
     out.textContent=rows.join("\n")+"\n\nComputing the reference seed through remnant cooling…";
     while(!two.advance(two.end,8))await yieldFrame();
+    while(one.t<one.end){
+      const stop=performance.now()+8;
+      do{
+        if(!one.step())throw new Error("Reference replay stopped before the endpoint");
+      }while(one.t<one.end && performance.now()<stop);
+      if(one.t<one.end)await yieldFrame();
+    }
+    check(replayDigest(one)===replayDigest(two),
+      "Step and skip agree through cooling, including habitability and any life events.");
     const a=two.audit(),d=two.disk.dispersal;
     check(d!==null&&d>.5e6&&d<20e6,`Reference gas disk dispersal: ${d===null?"not reached":years(d)}.`);
     check(two.star.stage===9&&two.star.mass>.50&&two.star.mass<.68,
@@ -2309,9 +2707,48 @@ $("checkBtn").addEventListener("click",async()=>{
   }catch(e){
     console.error(e);rows.push(`ERROR  ${e.message}`);
   }finally{
-    out.textContent=rows.join("\n");btn.disabled=false;
+    out.textContent=rows.join("\n");btn.disabled=false;$("sweepBtn").disabled=false;
   }
 });
+
+$("sweepBtn").addEventListener("click",async()=>{
+  const btn=$("sweepBtn"), check=$("checkBtn"), out=$("diagnosticOutput"), rows=[];
+  if(check.disabled)return;
+  btn.disabled=true;check.disabled=true;
+  out.textContent="Running eight independent Earth-inspired formation runs…";
+  try{
+    for(const [preset,base] of Object.entries(PRESETS)){
+      for(const seed of ["atlas-v1","ember-v1"]){
+        const s=new Simulation({...base,seed,bio:"earth"});
+        while(!s.advance(s.lockAt,8))await yieldFrame();
+        while(!s.advance(s.track.tams,8))await yieldFrame();
+        const es=s.bodies.map(b=>b.e).sort((a,b)=>a-b);
+        const spread=es.length?`${fixed(es[0],3)}–${fixed(es.at(-1),3)} (n=${es.length})`:"no survivors";
+        while(!s.advance(s.end,8))await yieldFrame();
+        const ws=[...s.bodies,...s.archive].map(b=>b.world).filter(Boolean);
+        const blockers={};
+        for(const w of ws)for(const [k,dt] of Object.entries(w.blockedYears)){
+          blockers[k]=(blockers[k]||0)+dt;
+        }
+        const lead=Object.entries(blockers).sort((a,b)=>b[1]-a[1])[0];
+        rows.push(`${preset} / ${seed}: e at main-sequence end ${spread}\n`+
+          `  Bodies in flux band: ${ws.filter(w=>w.inBandYears>0).length}; `+
+          `eligible: ${ws.filter(w=>w.eligibleYears>0).length}; `+
+          `past continuity gate: ${ws.filter(w=>w.readyYears>0).length}; `+
+          `with a sampled origin: ${ws.filter(w=>w.ever>0).length}.`+
+          (lead?`\n  Largest in-band blocker by world-years: ${SURFACE_CHECKS[lead[0]]}.`:"")+
+          `\n  Material audit: ${s.audit().ok?"PASS":"FAIL"}.`);
+        out.textContent=rows.join("\n\n");
+        await yieldFrame();
+      }
+    }
+    out.textContent+="\n\nThese are fixed test seeds, not an estimate of the frequency of life. "+
+      "Blocker durations may overlap. Replay any result using its preset, seed, and Earth-inspired mode.";
+  }catch(e){
+    console.error(e);out.textContent=rows.join("\n\n")+`\nERROR  ${e.message}`;
+  }finally{btn.disabled=false;check.disabled=false;}
+});
+
 
 setupScene();
 $("startBtn").disabled=false;
