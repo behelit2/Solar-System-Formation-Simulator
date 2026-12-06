@@ -1,6 +1,7 @@
 <!doctype html>
 <!-- solar-simulator-patch:v1 sha256=0e8c73750d937a79b3f89b32de928067f114cd2eee552a9e8c105174ab219d5b -->
 <!-- solar-simulator-worlds-life:v1 -->
+<!-- solar-simulator-life-search:v1 -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -141,12 +142,15 @@ details > summary { cursor:pointer; color:var(--accent); }
       <div class="wordmark">Solar System Formation Simulator · System age</div>
       <output id="simAge">0 yr</output>
       <span id="simPhase">Molecular core collapse</span>
+      <span id="lifeSearchStatus" role="status" aria-atomic="true" hidden></span>
     </div>
     <nav aria-label="Simulation panels">
       <button type="button" data-drawer="time" aria-controls="drawerTime" aria-expanded="false">Time</button>
       <button type="button" data-drawer="objects" aria-controls="drawerObjects" aria-expanded="false">Objects</button>
       <button type="button" data-drawer="journal" aria-controls="drawerJournal" aria-expanded="false">Journal</button>
       <button type="button" data-drawer="model" aria-controls="drawerModel" aria-expanded="false">Model</button>
+      <button id="lifeSearchResultsBtn" type="button" data-drawer="search" aria-controls="drawerSearch" aria-expanded="false" hidden>Search results</button>
+      <button id="stopSearchBtn" type="button" hidden>Stop search</button>
       <button id="newRun" type="button">Sandbox</button>
     </nav>
     <div id="lifeSlot" hidden>
@@ -244,6 +248,38 @@ details > summary { cursor:pointer; color:var(--accent); }
       <pre id="diagnosticOutput" aria-live="polite"></pre>
     </div>
   </aside>
+  <aside id="drawerSearch" class="drawer" aria-labelledby="lifeSearchTitle" aria-hidden="true" inert>
+    <div class="drawer-head">
+      <h2 id="lifeSearchTitle">Life Search Results</h2>
+      <button data-close type="button">Close</button>
+    </div>
+    <div class="drawer-body stack">
+      <p id="lifeSearchSummary"></p>
+      <details class="group">
+        <summary>Fixed settings for replay</summary>
+        <div id="lifeSearchSettings"></div>
+      </details>
+      <div class="row">
+        <button id="searchCSV" type="button" disabled>Download CSV</button>
+      </div>
+      <p class="muted">Completed runs use their own cooling endpoints, so their absolute system ages can differ.
+        An origin counts even if the biosphere is later lost. Download the report before closing the page
+        or starting a new search.</p>
+      <div class="search-table-scroll" tabindex="0" role="region" aria-label="Run comparison">
+        <table class="search-table" aria-label="Life Search attempts">
+          <thead><tr>
+            <th scope="col">Run</th><th scope="col">Seed</th><th scope="col">System</th>
+            <th scope="col">Outcome</th><th scope="col">Recorded age</th>
+            <th scope="col">Track mass (M☉)</th><th scope="col">Disk dispersal age</th>
+            <th scope="col">Resolved bodies</th><th scope="col">Bound bodies</th>
+            <th scope="col">In-band worlds</th><th scope="col">Surface-eligible worlds</th>
+            <th scope="col">Worlds past 21 Myr gate</th><th scope="col">First origin</th>
+          </tr></thead>
+          <tbody id="lifeSearchRows"></tbody>
+        </table>
+      </div>
+    </div>
+  </aside>
 </main>
 
 <section id="launch" role="dialog" aria-modal="true" aria-labelledby="launchTitle">
@@ -337,6 +373,7 @@ details > summary { cursor:pointer; color:var(--accent); }
       </fieldset>
       <div class="row" style="margin-top:1rem">
         <button id="startBtn" class="primary" type="submit" disabled>Start simulation</button>
+        <button id="lifeSearchBtn" type="button" disabled>Life Search Mode</button>
         <button id="resumeBtn" type="button" hidden>Return to current system</button>
       </div>
       <p id="launchStatus" class="muted" role="status">Append Part 2 to enable the simulator.</p>
@@ -1206,6 +1243,27 @@ window.Origins=Object.freeze({
 })();
 </script>
 <style>
+#lifeSearchStatus {
+  display:block; max-width:31rem; color:var(--accent);
+  font-size:.82rem; overflow-wrap:anywhere;
+}
+#drawerSearch { width:min(72rem,100%); }
+.search-table-scroll {
+  max-height:60vh; overflow:auto; overscroll-behavior:contain;
+  border:1px solid var(--edge); border-radius:.55rem;
+}
+.search-table-scroll:focus-visible {
+  outline:2px solid var(--accent); outline-offset:2px;
+}
+.search-table {
+  border-collapse:collapse; width:100%; white-space:nowrap;
+  font-size:.82rem; font-variant-numeric:tabular-nums;
+}
+.search-table th,.search-table td {
+  padding:.36rem .55rem; text-align:left; border-bottom:1px solid var(--edge);
+}
+.search-table thead th { position:sticky; top:0; background:var(--panel); }
+.search-table tr[data-found="true"] > * { color:var(--accent); }
 .scene-label {
   position:absolute; z-index:1; pointer-events:none; white-space:nowrap;
   padding:.15rem .43rem; border:1px solid #8ce4dd77; border-radius:.35rem;
@@ -1475,6 +1533,7 @@ function advanceLife(sim,b,w,c,dt,readyTime) {
         if(origin){
           event.subtype="origin";
           event.originEpisode=w.ever;
+          event.originRegime=c.band?"Spectral HZ":"Provisional flux band";
           if(w.firstOriginAt===null)w.firstOriginAt=event.t;
         }
       }else{
@@ -2224,7 +2283,8 @@ const rateIDs=["rateAbiogenesis","rateCells","rateMulti","rateTech","rateLoss"];
 let sim=null,playing=false,skip=null,goal=0,selected="core",drawer=null;
 let resumePlaying=false,uiDirty=true,lastUI=0,seen=0,noticeUntil=0;
 let listKey="",inspectID=null,iv=null,logKey="",journalLimit=100;
-const drawers={time:$("drawerTime"),objects:$("drawerObjects"),journal:$("drawerJournal"),model:$("drawerModel")};
+const drawers={time:$("drawerTime"),objects:$("drawerObjects"),journal:$("drawerJournal"),
+  model:$("drawerModel"),search:$("drawerSearch")};
 const triggers=Array.from(document.querySelectorAll("[data-drawer]"));
 const older=button("Show older events",()=>{journalLimit+=100;logKey="";renderJournal();});
 $("journalList").after(older);older.hidden=true;
@@ -2304,12 +2364,15 @@ document.addEventListener("keydown",e=>{
   if(skip){finishSkip("Skip stopped");return;}
   if(drawer)setDrawer(null);
 });
-function fillSeed() {
+function randomSeed() {
   const words=new Uint32Array(3);
   if(globalThis.crypto?.getRandomValues)globalThis.crypto.getRandomValues(words);
   else for(let i=0;i<words.length;i++)words[i]=Math.floor(Math.random()*4294967296);
+  return Array.from(words,x=>x.toString(16).padStart(8,"0")).join("");
+}
+function fillSeed() {
   const input=$("cfgSeed");
-  input.value=Array.from(words,x=>x.toString(16).padStart(8,"0")).join("");
+  input.value=randomSeed();
   input.setCustomValidity("");
 }
 function syncCoolingField() {
@@ -2350,6 +2413,256 @@ function dismissSetup() {
   $("launch").hidden=true;app.inert=false;playing=resumePlaying&&sim.t<sim.end;goal=sim.t;
   refresh(true);canvas.focus({preventScroll:true});
 }
+
+/* ---------- Life Search: sequence ordinary, visible simulation runs ---------- */
+let search=null;
+const searchOutcomes={
+  running:"In progress", miss:"No origin by endpoint",
+  found:"Life found", partial:"Stopped (partial)"
+};
+
+// Both modes install a Simulation through the same scene and UI setup.
+function installSimulation(next,fromSetup=false) {
+  sim=next;
+  $("activeSeed").value=sim.cfg.seed;
+  selected="core";playing=true;resumePlaying=true;skip=null;goal=0;
+  seen=sim.events.length;noticeUntil=0;
+  $("notice").hidden=true;$("timeStatus").textContent="";
+  lifeSeen=sim.events.length;hideLifeDiscovery();
+  $("jumpAge").value=3;$("jumpUnit").value="1000000";
+  listKey="";inspectID=null;iv=null;logKey="";journalLimit=100;
+  if(fromSetup)setDrawer(null,false);
+  resetCamera();if(scene)scene.reset(sim.cfg.seed);
+  uiDirty=true;
+  if(fromSetup)dismissSetup();
+}
+
+function searchSettings(job) {
+  const c=job.cfg;
+  return [
+    ["Direct infall (M☉)",c.mass],["Metallicity [Fe/H]",c.feh],
+    ["Disk feed (%)",100*c.disk],["Late infall radius scale (AU)",c.size],
+    ["Disk turbulence α",c.alpha],["Disk irradiation / loss multiplier",c.uv],
+    ["Core particle density (cm⁻³)",c.density],["Cooling duration (Gyr)",c.cool],
+    ["Life hypothesis",job.hypothesis],["Life model key",c.bio],
+    ...["Abiogenesis","Complex cells","Multicellularity","Technology","Biosphere loss"]
+      .map((label,i)=>[`${label} rate (/eligible Gyr)`,c.rates[i]])
+  ];
+}
+
+function renderSearchRow(row) {
+  const body=$("lifeSearchRows");
+  const tr=body.rows[row.n-1]||body.insertRow(-1);
+  tr.dataset.found=String(row.state==="found");
+  const age=x=>x==null?"-":years(x);
+  const o=row.origin;
+  const values=[
+    row.n,row.seed,row.catalog,searchOutcomes[row.state],age(row.age),
+    row.trackMass==null?"-":tiny(row.trackMass,4),age(row.dispersal),
+    row.resolved??"-",row.bound??"-",row.inBand??"-",
+    row.eligible??"-",row.ready??"-",
+    o?`${o.host} · ${years(o.age)} · ${o.regime}`:"-"
+  ];
+  tr.replaceChildren(...values.map((value,i)=>{
+    const cell=node(i===0?"th":"td",value);
+    if(i===0)cell.scope="row";
+    return cell;
+  }));
+}
+
+function searchMessage(message,row=null) {
+  if(row)renderSearchRow(row);
+  $("lifeSearchSummary").textContent=message;
+  const status=$("lifeSearchStatus"), stop=$("stopSearchBtn");
+  const results=$("lifeSearchResultsBtn");
+  const returnFocus=!search.active && document.activeElement===stop;
+  status.hidden=false;status.textContent=message;
+  results.hidden=false;stop.hidden=!search.active;
+  $("searchCSV").disabled=search.rows.length===0;
+  if(returnFocus)results.focus({preventScroll:true});
+}
+
+function makeSearchAttempt(job) {
+  let seed;
+  do{seed=randomSeed();}while(job.seeds.has(seed));
+  const model=new Simulation({...job.cfg,seed});
+  job.seeds.add(seed);
+  return {
+    model,cursor:model.events.length,
+    row:{n:job.rows.length+1,seed,catalog:model.catalog,state:"running",origin:null}
+  };
+}
+
+function beginSearchAttempt(job,attempt,fromSetup=false) {
+  job.restart=false;
+  job.attempt=attempt;
+  job.rows.push(attempt.row);
+  installSimulation(attempt.model,fromSetup);
+  searchMessage(`Life Search · Run ${attempt.row.n} in progress.`,attempt.row);
+}
+
+// This cursor is independent of the discovery card's display cursor.
+// Once found, an origin remains a match even if that biosphere is later lost.
+function readSearchOrigin(attempt) {
+  const {model,row}=attempt;
+  if(row.origin)return false;
+  for(;attempt.cursor<model.events.length;attempt.cursor++){
+    const e=model.events[attempt.cursor];
+    if(e.category!=="life" || e.subtype!=="origin")continue;
+    row.origin={
+      host:model.get(e.id)?.name??e.id, age:e.t, regime:e.originRegime
+    };
+    return true;
+  }
+  return false;
+}
+
+function recordSearchAttempt(job,state) {
+  const {model,row}=job.attempt;
+  const bodies=[...model.bodies,...model.archive];
+  Object.assign(row,{
+    state,age:model.t,trackMass:model.trackLocked?model.track.m:null,
+    dispersal:model.disk.dispersal,resolved:bodies.length,bound:model.bodies.length,
+    inBand:bodies.filter(b=>b.world?.inBandYears>0).length,
+    eligible:bodies.filter(b=>b.world?.eligibleYears>0).length,
+    ready:bodies.filter(b=>b.world?.readyYears>0).length
+  });
+  job.attempt=null; // Keep the comparison row, not a copy of the old simulation.
+  return row;
+}
+
+function finishSearchFrame() {
+  const job=search, attempt=job?.attempt;
+  if(!job?.active || !attempt || attempt.model!==sim)return;
+
+  // Read origins before checking the endpoint, including events on the last step.
+  const foundNow=readSearchOrigin(attempt);
+  if(sim.t<sim.end){
+    if(foundNow){
+      searchMessage(`Life found on run ${attempt.row.n} - finishing this run.`,attempt.row);
+    }
+    return; // Finding life does not change playback.
+  }
+
+  const row=recordSearchAttempt(job,attempt.row.origin?"found":"miss");
+  if(row.state==="found"){
+    job.active=false;
+    playing=false;goal=sim.t;
+    const earlier=row.n-1;
+    searchMessage(
+      `Life found on run ${row.n}. ${earlier} earlier ${earlier===1?"run":"runs"} completed without a qualifying origin.`,
+      row
+    );
+  }else{
+    // The endpoint has already been drawn. Install a fresh age-zero scene
+    // on the next animation frame, with no timer or background simulation.
+    job.restart=true;
+    searchMessage(`Run ${row.n} reached its cooling endpoint without an origin.`,row);
+  }
+}
+
+function stopLifeSearch(message="Life Search stopped.",interrupted=false) {
+  const job=search;
+  if(!job?.active)return;
+
+  // A manual Step may have reached the endpoint just before the Stop click.
+  if(!interrupted && job.attempt && sim.t>=sim.end){
+    finishSearchFrame();
+    if(!job.active)return;
+  }
+
+  let partial=null;
+  if(job.attempt){
+    readSearchOrigin(job.attempt);
+    partial=recordSearchAttempt(job,"partial");
+  }
+  job.active=false;job.restart=false;
+  const count=job.rows.length-(partial?1:0);
+  const suffix=partial?`; run ${partial.n} is partial.`:".";
+  searchMessage(`${message} ${count} completed ${count===1?"run":"runs"}${suffix}`,partial);
+}
+
+function stopSearchForView() {
+  if(!search?.active)return;
+  if(skip)finishSkip("Skip stopped");
+  playing=false;goal=sim.t;uiDirty=true;
+  stopLifeSearch("Life Search stopped because the 3D view is unavailable.",true);
+}
+
+$("lifeSearchBtn").addEventListener("click",()=>{
+  if(!scene){
+    $("launchStatus").textContent=
+      "Life Search Mode needs a working WebGL2 view. Start simulation still supports physics-only playback.";
+    return;
+  }
+
+  // Validate the applicable settings without requiring a manually entered seed.
+  for(const [key,id] of Object.entries(fields)){
+    if(key!=="seed" && !$(id).reportValidity())return;
+  }
+  if($("cfgCool").value==="custom" && !$("cfgCoolCustom").reportValidity())return;
+  if($("cfgBio").value==="custom"){
+    for(const id of rateIDs){
+      if(!$(id).validity.valid){
+        $("bioDetails").open=true;
+        $(id).reportValidity();
+        return;
+      }
+    }
+  }
+  const {seed:unusedSeed,...base}=formConfig();
+  const h=hypothesis(base);
+  if(!h || !(h.rates[0]>0)){
+    $("launchStatus").textContent=
+      "Life Search needs a life hypothesis with a nonzero abiogenesis rate.";
+    return;
+  }
+
+  const job={
+    cfg:Object.freeze({...base,rates:Object.freeze(h.rates.slice())}),
+    hypothesis:h.name,active:true,restart:false,attempt:null,
+    rows:[],seeds:new Set()
+  };
+  let attempt;
+  try{attempt=makeSearchAttempt(job);}
+  catch(e){
+    console.error(e);
+    $("launchStatus").textContent="Life Search could not initialize the first run.";
+    return;
+  }
+
+  search=job;
+  $("lifeSearchRows").replaceChildren();
+  $("lifeSearchSettings").replaceChildren(facts(searchSettings(job)));
+  beginSearchAttempt(job,attempt,true);
+});
+
+$("stopSearchBtn").addEventListener("click",()=>stopLifeSearch());
+
+$("searchCSV").addEventListener("click",()=>{
+  if(!search?.rows.length)return;
+  const settings=searchSettings(search);
+  const header=[
+    "Run","Seed","System","Outcome","Recorded age (yr)","Track mass (M☉)",
+    "Disk dispersal age (yr)","Resolved bodies","Bound bodies",
+    "In-band worlds","Surface-eligible worlds","Worlds past 21 Myr gate",
+    "First origin host","First origin age (yr)","First origin zone",
+    ...settings.map(([label])=>label)
+  ];
+  const rows=search.rows.map(r=>[
+    r.n,r.seed,r.catalog,searchOutcomes[r.state],r.age,r.trackMass,r.dispersal,
+    r.resolved,r.bound,r.inBand,r.eligible,r.ready,
+    r.origin?.host,r.origin?.age,r.origin?.regime,...settings.map(([,value])=>value)
+  ]);
+  const quote=value=>`"${String(value??"").replace(/"/g,'""')}"`;
+  const csv=[header,...rows].map(row=>row.map(quote).join(",")).join("\r\n")+"\r\n";
+  const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+  const link=node("a");
+  link.href=url;link.download="solar_simulator_life_search.csv";
+  document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+
 $("newRun").addEventListener("click",()=>{
   if(skip)finishSkip("Skip stopped");
   resumePlaying=playing;
@@ -2369,16 +2682,12 @@ $("setupForm").addEventListener("submit",e=>{
     seed.reportValidity();
     return;
   }
-  try{sim=new Simulation(formConfig());}
+  let next;
+  try{next=new Simulation(formConfig());}
   catch(err){console.error(err);$("launchStatus").textContent="The model could not initialize. Check the numeric inputs.";return;}
-  $("activeSeed").value=sim.cfg.seed;
-  selected="core";playing=true;resumePlaying=true;skip=null;goal=0;seen=sim.events.length;noticeUntil=0;
-  $("notice").hidden=true;$("timeStatus").textContent="";
-  lifeSeen=sim.events.length;hideLifeDiscovery();
-  $("jumpAge").value=3;$("jumpUnit").value="1000000";
-  listKey="";inspectID=null;iv=null;logKey="";journalLimit=100;
-  setDrawer(null,false);resetCamera();if(scene)scene.reset(sim.cfg.seed);
-  dismissSetup();
+  stopLifeSearch("Life Search stopped by starting a single run.");
+  $("lifeSearchStatus").hidden=true;
+  installSimulation(next,true);
 });
 function select(id,reveal=false) {
   if(!sim?.get(id))return;
@@ -2947,13 +3256,17 @@ $("sweepBtn").addEventListener("click",async()=>{
 
 setupScene();
 $("startBtn").disabled=false;
+$("lifeSearchBtn").disabled=false;
 $("launchStatus").textContent=scene?"Ready. No network connection is required.":"Physics is ready. This browser did not provide a WebGL2 canvas.";
 let previous=performance.now();
 function frame(now) {
   const delta=clamp((now-previous)/1000,0,.07);previous=now;
   if(sim && $("launch").hidden){
     try{
-      if(skip)skipFrame();
+      if(search?.active && !scene)stopSearchForView();
+      if(search?.active && search.restart){
+        beginSearchAttempt(search,makeSearchAttempt(search));
+      }else if(skip)skipFrame();
       else if(playing){
         const setting=$("playRate").value, rate=setting==="auto"?autoRate(sim):Number(setting);
         goal=Math.min(sim.end,goal+delta*rate,sim.t+.55*rate);
@@ -2966,15 +3279,18 @@ function frame(now) {
       playing=false;skip=null;syncTransport();
       $("notice").hidden=false;noticeUntil=Infinity;
       $("notice").textContent=`Simulation update stopped: ${e.message}`;
+      stopLifeSearch("Life Search stopped after a simulation error.",true);
     }
     if(scene){
       try{scene.draw(sim,delta,playing&&!skip,selected,now,lifePulse);}
       catch(e){
         console.error(e);scene=null;tag.hidden=true;
         renderStatus.textContent="The 3D renderer stopped. The physical model and inspectors are still available.";
+        stopSearchForView();
         renderStatus.hidden=false;
       }
     }
+    finishSearchFrame();
     refresh();
   }
   requestAnimationFrame(frame);
